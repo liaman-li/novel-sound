@@ -501,14 +501,16 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
           scope.bookId,
           scope.chapterId,
           content.images.map((image) => image.url),
-        ))
+        )) {
           return;
+        }
       } catch (_) {
         // An unavailable local image store leaves the regular refresh intact.
       }
     }
-    if (mounted && generation == _loadGeneration)
+    if (mounted && generation == _loadGeneration) {
       await _refreshCachedChapter(chapter);
+    }
   }
 
   Future<String?> _readChapterDiskCache(Chapter chapter) async {

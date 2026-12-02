@@ -42,8 +42,9 @@ class ChapterOfflineImages {
 
   Future<LazyBox<Uint8List>?> _box({bool create = false}) async {
     final name = EncryptedHive.encryptedBoxName(_name);
-    if (!create && _opening == null && !await _hive.boxExists(name))
+    if (!create && _opening == null && !await _hive.boxExists(name)) {
       return null;
+    }
     try {
       final box = await (_opening ??= EncryptedHive.openLazyBox<Uint8List>(
         _hive,

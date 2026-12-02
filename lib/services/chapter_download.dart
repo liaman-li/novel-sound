@@ -296,8 +296,9 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
       try {
         if (await offline.hasOfflineIllustrations(book.id, chapter.itemId, [
           url,
-        ]))
+        ])) {
           continue;
+        }
         if (!_alive(job)) return false;
         final bytes = await downloadChapterIllustration(client, url);
         if (!_alive(job)) return false;
@@ -308,8 +309,9 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
           chapter.itemId,
           url,
           bytes,
-        ))
+        )) {
           complete = false;
+        }
       } catch (_) {
         // One missing illustration should not discard text or stop the batch.
         complete = false;
