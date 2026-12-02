@@ -75,7 +75,7 @@ jobs:
       - name: Verify reader improvements for the Windows test package
         shell: pwsh
         run: |
-          flutter test --no-pub test/reader_offline_illustration_test.dart test/reader_marks_backup_test.dart test/library_backup_page_groups_test.dart test/reader_classic_chrome_test.dart test/about_version_test.dart test/about_page_test.dart scripts/reader_backup_file_acceptance_test.dart
+          flutter test --no-pub test/reader_offline_illustration_test.dart test/reader_marks_backup_test.dart test/library_backup_page_groups_test.dart test/reader_classic_chrome_test.dart test/about_version_test.dart test/about_page_test.dart test/reader_backup_file_acceptance_test.dart
           if ($LASTEXITCODE -ne 0) { throw 'Reader regression failed' }
           $env:FQAPP_ACCEPTANCE_COLD_FIXTURE = Join-Path $env:RUNNER_TEMP "fqapp-reader-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           New-Item -ItemType Directory -Path $env:FQAPP_ACCEPTANCE_COLD_FIXTURE | Out-Null
