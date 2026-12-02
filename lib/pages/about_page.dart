@@ -6,7 +6,7 @@
 // (`SettingsGroupCard` + `SettingsRow`). Both go through `SettingsArchivePage`,
 // so the Windows right pane keeps its content instead of popping itself blank.
 //
-// Upstream content is unchanged: the static version line, the GPL-3.0 licence
+// The GPL-3.0 licence
 // route with the Wenku8 notices registered by
 // `lib/services/third_party_licenses.dart` (assets/licenses/wenku8), the same
 // GitHub links, and the fqapp-only sponsor card with the WeChat reward dialog
@@ -19,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/app_build_info.dart';
 import '../widgets/app_ui/app_ui_scope.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/settings/classic_settings_icons.dart';
@@ -33,11 +34,7 @@ import '../widgets/wenku/wenku_ui.dart';
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
 
-  /// Display version, kept in lockstep with pubspec.yaml's
-  /// `version`. Without a package_info dependency the value is
-  /// static, so test/about_version_test.dart parses the pubspec and fails the
-  /// build check when the two drift apart after a version bump.
-  static const versionText = '1.0.207 (212)';
+  static const versionText = AppBuildInfo.version;
 
   /// Bundled WeChat reward code (赞赏码), shown large in a dialog from the
   /// support card. Copied from .github/wechat.png, the same image the repo's
@@ -104,7 +101,7 @@ class AboutPage extends StatelessWidget {
 
   /// 版本行点按：把版本号写进剪贴板，并用 SnackBar 明示已复制。
   static void _copyVersion(BuildContext context) {
-    unawaited(Clipboard.setData(const ClipboardData(text: versionText)));
+    unawaited(Clipboard.setData(ClipboardData(text: AppBuildInfo.label)));
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('已复制版本号')));
@@ -192,7 +189,7 @@ class _AboutInfoCard extends StatelessWidget {
         final needed =
             chrome +
             _textWidth(context, '当前版本', titleStyle) +
-            _textWidth(context, AboutPage.versionText, versionStyle);
+            _textWidth(context, AppBuildInfo.label, versionStyle);
         final inline = constraints.maxWidth >= needed;
         final copyIcon = Icon(
           LucideIcons.copy,
@@ -203,13 +200,13 @@ class _AboutInfoCard extends StatelessWidget {
           _InfoRow(
             icon: LucideIcons.badge_check,
             title: '当前版本',
-            subtitle: inline ? null : AboutPage.versionText,
+            subtitle: inline ? null : AppBuildInfo.label,
             trailing: inline
                 ? Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        AboutPage.versionText,
+                        AppBuildInfo.label,
                         style: TextStyle(fontSize: 13, color: muted),
                       ),
                       const SizedBox(width: 6),

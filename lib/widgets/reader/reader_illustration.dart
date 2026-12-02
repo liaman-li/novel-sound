@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
@@ -11,6 +12,7 @@ import '../../services/poster_cache.dart';
 import '../../services/wic_heif_decoder.dart';
 import 'eink_image_provider.dart';
 import 'heif_illustration_provider.dart';
+import 'reader_illustration_diagnostics.dart';
 
 typedef ReaderImageProviderFactory =
     ImageProvider<Object> Function(ChapterImage image);
@@ -18,6 +20,9 @@ typedef ReaderImageProviderFactory =
 class ReaderIllustration extends StatefulWidget {
   final ChapterImage image;
   final ReaderImageProviderFactory? providerFactory;
+
+  /// Overrides the ordinary image cache for isolated tests.
+  final PosterCache? cacheManager;
   final bool allowFullscreen;
 
   /// 章节正文插图在 Windows 上走 HEIC 桥；评论配图等缩略图显式传 false，
@@ -37,6 +42,7 @@ class ReaderIllustration extends StatefulWidget {
     super.key,
     required this.image,
     this.providerFactory,
+    this.cacheManager,
     this.allowFullscreen = true,
     this.allowHeifBridge = true,
     this.maxDecodeWidth,
@@ -56,6 +62,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
   late ImageProvider<Object> _provider = _createProvider();
   int _attempt = 0;
   bool _retrying = false;
+  bool _copying = false;
   bool _stalled = false;
   bool _frameReady = false;
   Timer? _loadTimer;
@@ -133,24 +140,31 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
       widget.allowHeifBridge &&
       shouldUseHeifBridge(widget.image.url);
 
+  PosterCache get _ordinaryCache => widget.cacheManager ?? PosterCache.instance;
+
+  int get _decodeWidth => widget.maxDecodeWidth ?? 2048;
+  int get _decodeHeight => widget.maxDecodeHeight ?? 4096;
+
+  // Keep in sync with ImageCacheManager.getImageFile in flutter_cache_manager.
+  String get _ordinaryResizedKey =>
+      'resized_w${_decodeWidth}_h${_decodeHeight}_${widget.image.url}';
+
   ImageProvider<Object> _networkProvider() {
     final url = widget.image.url;
-    final maxWidth = widget.maxDecodeWidth ?? 2048;
-    final maxHeight = widget.maxDecodeHeight ?? 4096;
     if (widget.allowHeifBridge && shouldUseHeifBridge(url)) {
       return HeifIllustrationProvider(
         url,
-        maxWidth: maxWidth,
-        maxHeight: maxHeight,
+        maxWidth: _decodeWidth,
+        maxHeight: _decodeHeight,
       );
     }
     return CachedNetworkImageProvider(
       url,
-      maxWidth: maxWidth,
-      maxHeight: maxHeight,
+      maxWidth: _decodeWidth,
+      maxHeight: _decodeHeight,
       // 与海报共用 PosterCache（2000 对象 / 256MiB）：默认的
       // DefaultCacheManager 只有 200 对象上限，插图更容易被挤出重下。
-      cacheManager: PosterCache.instance,
+      cacheManager: _ordinaryCache,
     );
   }
 
@@ -159,6 +173,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.image.url != widget.image.url ||
         oldWidget.providerFactory != widget.providerFactory ||
+        oldWidget.cacheManager != widget.cacheManager ||
         oldWidget.allowHeifBridge != widget.allowHeifBridge ||
         oldWidget.maxDecodeWidth != widget.maxDecodeWidth ||
         oldWidget.maxDecodeHeight != widget.maxDecodeHeight) {
@@ -171,46 +186,85 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
   }
 
   Future<void> _retry() async {
-    if (_retrying) return;
+    if (_retrying || _copying) return;
     // A failure the decoder itself cannot fix keeps its cached bytes:
     // re-downloading would only spend traffic to fail the same way. Reading the
     // cached file again still picks up a system that has since gained the
     // decoder, so the retry stays useful.
-    final keepCachedBytes = _permanentFailure != null;
-    final usesHeifBridge = _usesHeifBridge;
+    final url = widget.image.url;
+    final attempt = _attempt;
+    final configuration = createLocalImageConfiguration(context);
     setState(() => _retrying = true);
     try {
       // Injected providers own their own source; the original code left their
       // cache alone and so does this.
-      if (!keepCachedBytes && widget.providerFactory == null) {
-        if (usesHeifBridge) {
-          // The HEIF path reads PosterCache directly, so drop that disk entry.
-          await PosterCache.instance.removeFile(widget.image.url);
-        } else {
-          // Every other image keeps the original eviction call and store.
-          await CachedNetworkImage.evictFromCache(widget.image.url);
-        }
-      }
-      // The in-memory cache holds only decoded frames, so clearing it never
-      // costs a download and lets a retry re-read whatever is on disk.
-      await _provider.evict();
+      await Future.wait<void>([
+        if (_permanentFailure == null && widget.providerFactory == null)
+          if (_usesHeifBridge)
+            PosterCache.instance.removeFile(url)
+          else ...[
+            // The ordinary provider checks the sized entry first, then the
+            // original. Both keys belong to the cache passed to the provider.
+            _ordinaryCache.removeFile(url),
+            _ordinaryCache.removeFile(_ordinaryResizedKey),
+          ],
+        _provider.evict(configuration: configuration),
+      ]);
     } catch (_) {
       // An unavailable cache must not prevent a fresh network attempt.
     }
     if (!mounted) return;
+    final sameAttempt = _attempt == attempt;
     setState(() {
+      _retrying = false;
+      if (!sameAttempt) return;
       _stalled = false;
+      _permanentFailure = null;
       _provider = _createProvider();
       ++_attempt;
-      _retrying = false;
     });
-    _restartLoadTimer();
+    if (sameAttempt) _restartLoadTimer();
+  }
+
+  Future<void> _copyDiagnostics({required bool timedOut, Object? error}) async {
+    if (_copying || _retrying) return;
+    final usesBridge = _usesHeifBridge;
+    final usesOrdinaryCache = widget.providerFactory == null && !usesBridge;
+    setState(() => _copying = true);
+    var message = '已复制诊断';
+    try {
+      final report = await illustrationDiagnostics(
+        url: widget.image.url,
+        error: error,
+        timedOut: timedOut,
+        attempt: _attempt + 1,
+        heifBridge: usesBridge,
+        cache: usesBridge
+            ? PosterCache.instance
+            : usesOrdinaryCache
+            ? _ordinaryCache
+            : null,
+        resizedKey: usesOrdinaryCache ? _ordinaryResizedKey : null,
+      );
+      if (!mounted) return;
+      await Clipboard.setData(ClipboardData(text: report));
+    } on Exception {
+      message = '复制失败，请重试';
+    } finally {
+      if (mounted) setState(() => _copying = false);
+    }
+    if (mounted) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   void _open() {
     final navigator = Navigator.of(context);
     final image = widget.image;
     final factory = widget.providerFactory;
+    final cacheManager = widget.cacheManager;
     // 墨水屏：查看器也用白底黑字，黑底在墨水屏上是大块反色残影。
     final eink = einkModeNotifier.value;
     final chrome = eink ? Colors.white : Colors.black;
@@ -238,6 +292,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
                 child: ReaderIllustration(
                   image: image,
                   providerFactory: factory,
+                  cacheManager: cacheManager,
                   allowFullscreen: false,
                   allowHeifBridge: widget.allowHeifBridge,
                 ),
@@ -285,7 +340,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
           _permanentFailure = error is ReaderImageFailure && !error.retryable
               ? error.message
               : null;
-          return _message(context, failed: true);
+          return _message(context, failed: true, error: error);
         },
       ),
     ),
@@ -295,6 +350,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
     BuildContext context, {
     required bool failed,
     bool timeout = false,
+    Object? error,
   }) => ColoredBox(
     color: Theme.of(context).colorScheme.surfaceContainerLow,
     child: Center(
@@ -325,9 +381,17 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
                 ),
               if (failed)
                 TextButton.icon(
-                  onPressed: _retrying ? null : _retry,
+                  onPressed: _retrying || _copying ? null : _retry,
                   icon: const Icon(LucideIcons.rotate_ccw, size: 16),
                   label: Text(_retrying ? '正在重试' : '重试插图'),
+                ),
+              if (failed)
+                TextButton.icon(
+                  onPressed: _retrying || _copying
+                      ? null
+                      : () => _copyDiagnostics(timedOut: timeout, error: error),
+                  icon: const Icon(LucideIcons.copy, size: 16),
+                  label: const Text('复制诊断'),
                 ),
             ],
           ),

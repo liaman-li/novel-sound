@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fqapp/models/library_backup.dart';
 import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/pages/about_page.dart';
+import 'package:fqapp/services/app_build_info.dart';
 import 'package:fqapp/pages/api_service_page.dart';
 import 'package:fqapp/pages/fanqie_history_import_page.dart';
 import 'package:fqapp/pages/library_backup_page.dart';
@@ -272,7 +273,7 @@ void main() {
     for (final title in ['当前版本', '检查更新', '开源许可', '源代码', '问题反馈']) {
       expect(find.text(title), findsOneWidget);
     }
-    expect(find.text(AboutPage.versionText), findsOneWidget);
+    expect(find.text(AppBuildInfo.label), findsOneWidget);
     // The fqapp-only sponsor card and 赞赏 stay on the classic page.
     expect(find.text('支持作者'), findsOneWidget);
     expect(find.text('前往爱发电'), findsOneWidget);

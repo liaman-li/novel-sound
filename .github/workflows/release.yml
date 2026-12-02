@@ -46,7 +46,7 @@ jobs:
         id: runs
         run: |
           set -euo pipefail
-          runs=$(gh run list --commit "$SHA" --limit 30 \
+          runs=$(gh run list --event push --branch master --commit "$SHA" --limit 30 \
             --json databaseId,name,conclusion,status)
           android_id=$(echo "$runs" | jq -r '[.[] | select(.name=="Android APK" and .conclusion=="success")][0].databaseId // empty')
           windows_id=$(echo "$runs" | jq -r '[.[] | select(.name=="Windows build and regression" and .conclusion=="success")][0].databaseId // empty')

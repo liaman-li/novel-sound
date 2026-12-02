@@ -40,6 +40,8 @@ jobs:
   build-windows:
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      FQAPP_BUILD_CHANNEL: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/master' && 'preview') || 'ci' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -69,13 +71,14 @@ jobs:
           test/backend_service_test.dart test/network_proxy_preferences_test.dart
           test/local_proxy_discovery_test.dart test/core_proxy_settings_panel_test.dart
           test/proxy_startup_recovery_test.dart
+          test/reader_illustration_retry_test.dart test/reader_illustration_heif_test.dart
       - name: Restore matching release binaries
         id: bundle-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             build/windows/x64/runner/Release
-          key: windows-3.47.9-rust1.99.1-${{ runner.arch }}-v2-${{ hashFiles('lib/**', 'pubspec.*', 'prebuilt/core/**', 'native/**', 'assets/**', 'windows/runner/**', 'windows/CMakeLists.txt', 'windows/flutter/CMakeLists.txt', 'third_party/**', 'scripts/prepare_windows_media.ps1', 'scripts/build_windows.ps1', '.github/workflows/windows.yml') }}
+          key: windows-3.47.9-rust1.99.1-${{ runner.arch }}-v3-${{ env.FQAPP_BUILD_CHANNEL }}-${{ github.sha }}-${{ hashFiles('lib/**', 'pubspec.*', 'prebuilt/core/**', 'native/**', 'assets/**', 'windows/runner/**', 'windows/CMakeLists.txt', 'windows/flutter/CMakeLists.txt', 'third_party/**', 'scripts/prepare_windows_media.ps1', 'scripts/build_windows.ps1', '.github/workflows/windows.yml') }}
       - name: Verify native archive download recovery
         if: steps.bundle-cache.outputs.cache-hit != 'true'
         shell: pwsh
@@ -86,7 +89,10 @@ jobs:
         run: ./scripts/prepare_windows_media.ps1
       - name: Build Windows release
         if: steps.bundle-cache.outputs.cache-hit != 'true'
-        run: flutter build windows --release --target lib/main.dart
+        run: >-
+          flutter build windows --release --target lib/main.dart
+          --dart-define="FQAPP_BUILD_CHANNEL=$env:FQAPP_BUILD_CHANNEL"
+          --dart-define="FQAPP_BUILD_SHA=$env:GITHUB_SHA"
       - name: Verify Windows core proxy over real FFI
         shell: pwsh
         run: ./scripts/run_rust_host_tests.ps1
