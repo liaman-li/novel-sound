@@ -93,34 +93,36 @@ void main() {
     final previousOverrides = HttpOverrides.current;
     HttpOverrides.global = _Disconnected(() => offlineAttempts++);
     addTearDown(() => HttpOverrides.global = previousOverrides);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 320,
-            height: 260,
-            child: ReaderDownloadedIllustration(
-              image: const ChapterImage(url: _renewed),
-              scope: (cache: store, bookId: 'book', chapterId: 'chapter'),
+    await tester.runAsync(
+      () => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 320,
+              height: 260,
+              child: ReaderDownloadedIllustration(
+                image: const ChapterImage(url: _renewed),
+                scope: (cache: store, bookId: 'book', chapterId: 'chapter'),
+              ),
             ),
           ),
         ),
       ),
     );
-    final rawImage = find.byType(RawImage);
-    final watch = Stopwatch()..start();
-    while (!tester
-            .widgetList<RawImage>(rawImage)
-            .any((widget) => widget.image != null) &&
-        watch.elapsed < const Duration(seconds: 5)) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
-      await tester.pump();
-    }
-    expect(tester.widget<RawImage>(rawImage).image, isNotNull);
+    await _expectPainted(tester, find.byType(RawImage));
+    await tester.tap(find.byType(ReaderDownloadedIllustration));
+    await tester.pumpAndSettle();
+    final viewer = find.byKey(const ValueKey('reader-illustration-viewer'));
+    expect(viewer, findsOneWidget);
+    await _expectPainted(
+      tester,
+      find.descendant(of: viewer, matching: find.byType(RawImage)),
+    );
     expect(offlineAttempts, 0);
     await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(
+      () => Hive.close().timeout(const Duration(seconds: 10)),
+    );
     download.dispose();
   });
 
@@ -165,6 +167,23 @@ void main() {
     );
     expect(await store.offlineIllustration('other', 'chapter', _url), png);
   });
+}
+
+Future<void> _expectPainted(WidgetTester tester, Finder image) async {
+  bool ready() =>
+      tester.widgetList<RawImage>(image).any((raw) => raw.image != null);
+  final watch = Stopwatch()..start();
+  while (!ready() && watch.elapsed < const Duration(seconds: 5)) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump();
+  }
+  expect(
+    ready(),
+    isTrue,
+    reason: 'Expected a decoded frame in the offline reader',
+  );
 }
 
 class _Disconnected extends HttpOverrides {
