@@ -339,8 +339,9 @@ class LibraryBackup {
     // the unknown top-level key, so the version number does not change.
     if (groups.isNotEmpty) payload['groups'] = groups;
     final marks = readingMarks;
-    if (marks != null && !marks.isEmpty)
+    if (marks != null && !marks.isEmpty) {
       payload['readingMarks'] = marks.toJson();
+    }
     if (aiData != null) payload['ai'] = aiData;
     return payload;
   }

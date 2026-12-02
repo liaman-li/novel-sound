@@ -36,13 +36,15 @@ class ReaderMarksBackup {
       paragraphs: _decode(raw['paragraphs'], (raw) {
         if (raw is! Map ||
             !_position(raw['blockIndex']) ||
-            (raw['paraIndex'] != null && !_position(raw['paraIndex'])))
+            (raw['paraIndex'] != null && !_position(raw['paraIndex']))) {
           return null;
+        }
         return ReaderUnderline.fromMap(raw);
       }, (item) => item.key),
       selections: _decode(raw['selections'], (raw) {
-        if (raw is! Map || !_position(raw['start']) || !_position(raw['end']))
+        if (raw is! Map || !_position(raw['start']) || !_position(raw['end'])) {
           return null;
+        }
         return ReaderRangeUnderline.fromMap(raw);
       }, (item) => item.key),
     );
