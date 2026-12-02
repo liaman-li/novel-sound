@@ -75,7 +75,7 @@ jobs:
       - name: Verify reader improvements for the Windows test package
         shell: pwsh
         run: |
-          flutter test --no-pub test/reader_offline_illustration_test.dart test/reader_marks_backup_test.dart test/library_backup_page_groups_test.dart test/reader_classic_chrome_test.dart test/about_version_test.dart test/about_page_test.dart
+          flutter test --no-pub test/reader_offline_illustration_test.dart test/reader_marks_backup_test.dart test/library_backup_page_groups_test.dart test/reader_classic_chrome_test.dart test/about_version_test.dart test/about_page_test.dart scripts/reader_backup_file_acceptance_test.dart
           if ($LASTEXITCODE -ne 0) { throw 'Reader regression failed' }
           $env:FQAPP_ACCEPTANCE_COLD_FIXTURE = Join-Path $env:RUNNER_TEMP "fqapp-reader-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           New-Item -ItemType Directory -Path $env:FQAPP_ACCEPTANCE_COLD_FIXTURE | Out-Null
@@ -149,6 +149,34 @@ jobs:
           Copy-Item WINDOWS.md "$src/使用说明.md"
           Compress-Archive -Path "$src/*" -DestinationPath 'fqapp-windows-x64-preview.zip'
           Get-FileHash fqapp-windows-x64-preview.zip -Algorithm SHA256 | Format-List
+      - name: Launch fqapp from the Windows test package
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'fqapp-portable-acceptance'
+          Expand-Archive -LiteralPath 'fqapp-windows-x64-preview.zip' -DestinationPath $root
+          $start = [System.Diagnostics.ProcessStartInfo]::new()
+          $start.FileName = Join-Path $root 'fqapp.exe'
+          $start.WorkingDirectory = $root
+          $start.UseShellExecute = $false
+          $start.CreateNoWindow = $true
+          $process = [System.Diagnostics.Process]::Start($start)
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(45)
+            while ([DateTime]::UtcNow -lt $deadline) {
+              $process.Refresh()
+              if ($process.HasExited) { throw "Packaged fqapp exited with $($process.ExitCode) before showing a window" }
+              if ($process.MainWindowHandle -ne 0) { break }
+              Start-Sleep -Milliseconds 250
+            }
+            if ($process.MainWindowHandle -eq 0) { throw 'Packaged fqapp did not show a window' }
+            Write-Host 'The extracted Windows test package opened its main window.'
+          } finally {
+            if (!$process.HasExited -and (!$process.CloseMainWindow() -or !$process.WaitForExit(10000))) {
+              $process.Kill()
+              $process.WaitForExit()
+            }
+            $process.Dispose()
+          }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: fqapp-windows-x64-preview
