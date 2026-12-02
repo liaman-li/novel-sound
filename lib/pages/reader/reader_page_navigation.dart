@@ -142,6 +142,9 @@ extension _ReaderPageNavigation on _ReaderPageState {
     final generation = ++_readerNavigationGeneration;
     final chapterId = _chapter.itemId;
     final replacement = _replacement;
+    final previousFocus = isMediaDesktop
+        ? FocusManager.instance.primaryFocus
+        : null;
     _stopAutoTurn();
     _findSheetOpen = true;
     _readerPanelOpen = true;
@@ -165,6 +168,13 @@ extension _ReaderPageNavigation on _ReaderPageState {
       );
     } finally {
       _findSheetOpen = false;
+      // The sheet unfocuses the reader before pushing its route. Restore the
+      // same node when it closes so the next shortcut reaches the reader.
+      if (mounted &&
+          ModalRoute.isCurrentOf(context) != false &&
+          previousFocus?.context?.mounted == true) {
+        previousFocus!.requestFocus();
+      }
     }
     if (!mounted || match == null || _chapter.itemId != chapterId) return;
     // Geometry changes do not change display-text offsets. Mapping a match

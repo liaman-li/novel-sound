@@ -118,7 +118,6 @@ void main() {
     (TargetPlatform.macOS, AppThemeStyle.classic, LogicalKeyboardKey.metaLeft),
   ]) {
     testWidgets('章内查找快捷键在 ${platform.name} 聚焦、取消和跳转', (tester) async {
-      debugDefaultTargetPlatformOverride = platform;
       final theme = AppThemeStyleStore();
       addTearDown(theme.dispose);
       await theme.select(style);
@@ -161,6 +160,7 @@ void main() {
       expect(history.entry?['textOffset'], before);
 
       await shortcut();
+      expect(field, findsOneWidget);
       await tester.enterText(field, '第 29 段');
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
@@ -169,7 +169,7 @@ void main() {
       expect(field, findsNothing);
       expect(history.entry?['chapterId'], 'c1');
       expect(history.entry?['textOffset'], greaterThan(0));
-    });
+    }, variant: TargetPlatformVariant({platform}));
   }
 
   testWidgets('经典主题顶部与单行动作齐全，入口都接真实 callbacks', (tester) async {
