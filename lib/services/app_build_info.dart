@@ -21,9 +21,5 @@ abstract final class AppBuildInfo {
       ? _revision.substring(0, 7).toLowerCase()
       : null;
 
-  static final label = [
-    version,
-    channelLabel,
-    if (shortRevision != null) shortRevision!,
-  ].join(' · ');
+  static final label = [version, channelLabel, ?shortRevision].join(' · ');
 }
