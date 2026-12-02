@@ -72,6 +72,17 @@ jobs:
           test/local_proxy_discovery_test.dart test/core_proxy_settings_panel_test.dart
           test/proxy_startup_recovery_test.dart
           test/reader_illustration_retry_test.dart test/reader_illustration_heif_test.dart
+      - name: Verify reader improvements for the Windows test package
+        shell: pwsh
+        run: |
+          flutter test --no-pub test/reader_offline_illustration_test.dart test/reader_marks_backup_test.dart test/library_backup_page_groups_test.dart test/reader_classic_chrome_test.dart test/about_version_test.dart test/about_page_test.dart
+          if ($LASTEXITCODE -ne 0) { throw 'Reader regression failed' }
+          $env:FQAPP_ACCEPTANCE_COLD_FIXTURE = Join-Path $env:RUNNER_TEMP "fqapp-reader-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          New-Item -ItemType Directory -Path $env:FQAPP_ACCEPTANCE_COLD_FIXTURE | Out-Null
+          flutter test --no-pub scripts/reader_offline_cold_acceptance_test.dart --plain-name 'online fixture saves a chapter and a real HTTP image'
+          if ($LASTEXITCODE -ne 0) { throw 'Offline fixture download failed' }
+          flutter test --no-pub scripts/reader_offline_cold_acceptance_test.dart --plain-name 'offline cold process renders inline and full screen'
+          if ($LASTEXITCODE -ne 0) { throw 'Offline cold start failed' }
       - name: Restore matching release binaries
         id: bundle-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
