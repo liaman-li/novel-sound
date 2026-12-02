@@ -247,13 +247,14 @@ class ChapterContent {
   /// The marker check is deliberately narrow. Making every pre-timeline cache
   /// refresh would break the promise that reading a cached chapter never
   /// reaches for the network.
-  bool needsRefresh({DateTime? now}) =>
+  bool needsRefresh({DateTime? now, bool refreshImageUrls = true}) =>
       illustrationsChecked &&
           blocks.any(
             (block) =>
                 block is ChapterParagraph && _holdsContentMarker(block.text),
           ) ||
-      needsImageRefresh(now: now);
+      !illustrationsChecked ||
+      (refreshImageUrls && needsImageRefresh(now: now));
 
   ChapterContent withoutLeadingTitle(String title) {
     final wanted = title.replaceAll(_titleSpaces, '');

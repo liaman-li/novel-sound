@@ -42,6 +42,7 @@ extension _ReaderPageProgress on _ReaderPageState {
             content: _chapterContent,
             replacement: _replacement,
             spec: spec,
+            illustrationScope: _illustrationScopeFor(layoutChapter),
             paragraphBubbles: bubblesVisible ? _ideas.bubbleCounts : const {},
             paragraphBubbleVariants: bubblesVisible
                 ? _ideas.bubbleVariants

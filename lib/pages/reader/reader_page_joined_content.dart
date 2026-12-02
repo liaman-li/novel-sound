@@ -66,6 +66,7 @@ extension _ReaderJoinedContent on _ReaderPageState {
       content: content,
       replacement: replacement,
       spec: spec,
+      illustrationScope: _illustrationScopeFor(chapter),
       paragraphBubbles: _preferences.showParagraphBubbles
           ? ideas.bubbleCounts
           : const {},

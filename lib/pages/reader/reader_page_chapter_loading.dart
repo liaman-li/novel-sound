@@ -439,7 +439,9 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       unawaited(_loadIdeas(chapter, generation));
       unawaited(_loadUnderlines());
       if (!loaded.fetched && content.needsRefresh()) {
-        unawaited(_refreshCachedChapter(chapter));
+        unawaited(
+          _refreshCachedChapterWithImages(chapter, content, generation),
+        );
       }
     } catch (e) {
       if (!mounted || generation != _loadGeneration) return;
@@ -478,6 +480,36 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
   bool get _usesChapterDiskCache =>
       !ImportedBookStore.isLocalBookId(widget.bookId) &&
       (!widget.localOnly || widget.bookId.startsWith('shuqi:'));
+
+  ChapterIllustrationScope? _illustrationScopeFor(Chapter chapter) {
+    final cache = _diskCache;
+    if (!_usesChapterDiskCache || cache is! ChapterCacheStore) return null;
+    return (cache: cache, bookId: widget.bookId, chapterId: chapter.itemId);
+  }
+
+  Future<void> _refreshCachedChapterWithImages(
+    Chapter chapter,
+    ChapterContent content,
+    int generation,
+  ) async {
+    final scope = _illustrationScopeFor(chapter);
+    if (scope != null &&
+        content.hasImages &&
+        !content.needsRefresh(refreshImageUrls: false)) {
+      try {
+        if (await scope.cache.hasOfflineIllustrations(
+          scope.bookId,
+          scope.chapterId,
+          content.images.map((image) => image.url),
+        ))
+          return;
+      } catch (_) {
+        // An unavailable local image store leaves the regular refresh intact.
+      }
+    }
+    if (mounted && generation == _loadGeneration)
+      await _refreshCachedChapter(chapter);
+  }
 
   Future<String?> _readChapterDiskCache(Chapter chapter) async {
     if (!_usesChapterDiskCache) return null;

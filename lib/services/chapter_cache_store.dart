@@ -5,8 +5,15 @@ import 'package:hive_ce/hive.dart';
 
 import '../models/media_item.dart';
 import 'chapter_cache_bytes.dart';
+import 'chapter_offline_images.dart';
 import 'encrypted_hive.dart';
 import 'secure_key_provider.dart';
+
+typedef ChapterIllustrationScope = ({
+  ChapterCacheStore cache,
+  String bookId,
+  String chapterId,
+});
 
 abstract interface class ChapterCache {
   Future<String?> read({required String bookId, required String chapterId});
@@ -163,6 +170,8 @@ class ChapterCacheStore implements ChapterCache {
   /// Detached (catalogue-only) records untouched for this long are dropped.
   final Duration catalogTtl;
   final ValueNotifier<int> changes = ValueNotifier(0);
+  final offlineImageChanges =
+      ValueNotifier<({String? bookId, String? chapterId, String? url})?>(null);
 
   Future<Box<dynamic>>? _opening;
   Future<Box<dynamic>>? _catalogOpening;
@@ -170,6 +179,7 @@ class ChapterCacheStore implements ChapterCache {
   Future<void> _writes = Future<void>.value();
   final Map<String, int> _accessTimes = {};
   final _byteCounter = ChapterCacheByteCounter();
+  late final _offlineImages = ChapterOfflineImages(_hive, _keys);
   int _lastAccessTime = 0;
 
   /// Number of texts encoded to measure their size, so a regression test can
@@ -488,8 +498,40 @@ class ChapterCacheStore implements ChapterCache {
         return CachedBook.fromMap(box.get('book:$bookId'));
       });
 
+  Future<Uint8List?> offlineIllustration(
+    String bookId,
+    String chapterId,
+    String url,
+  ) => _offlineImages.read(bookId, chapterId, url);
+
+  Future<bool> hasOfflineIllustrations(
+    String bookId,
+    String chapterId,
+    Iterable<String> urls,
+  ) => _offlineImages.containsAll(bookId, chapterId, urls);
+
+  Future<bool> saveOfflineIllustration(
+    String bookId,
+    String chapterId,
+    String url,
+    Uint8List bytes,
+  ) => _serialize((box) async {
+    final chapter = box.get(_key(bookId, chapterId));
+    // A clear made during the image transfer must not leave an orphan.
+    if (!_isChapter(chapter) || !_isPinned(chapter as Map)) return false;
+    await _offlineImages.write(bookId, chapterId, url, bytes);
+    offlineImageChanges.value = (
+      bookId: bookId,
+      chapterId: chapterId,
+      url: url,
+    );
+    return true;
+  });
+
   Future<void> clear({String? bookId}) => _serialize((box) async {
     final catalog = await _catalogBox();
+    await _offlineImages.clear(bookId: bookId);
+    offlineImageChanges.value = (bookId: bookId, chapterId: null, url: null);
     if (bookId == null) {
       await box.clear();
       await catalog.clear();
