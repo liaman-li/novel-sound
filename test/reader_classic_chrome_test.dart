@@ -109,6 +109,69 @@ void main() {
     }
   });
 
+  for (final (platform, style, modifier) in [
+    (
+      TargetPlatform.windows,
+      AppThemeStyle.archive,
+      LogicalKeyboardKey.controlLeft,
+    ),
+    (TargetPlatform.macOS, AppThemeStyle.classic, LogicalKeyboardKey.metaLeft),
+  ]) {
+    testWidgets('章内查找快捷键在 ${platform.name} 聚焦、取消和跳转', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      final theme = AppThemeStyleStore();
+      addTearDown(theme.dispose);
+      await theme.select(style);
+      final history = MemoryReaderStore();
+      await _mountReader(
+        tester,
+        theme,
+        size: const Size(960, 600),
+        readerStore: history,
+        preferences: const {'reader_scroll_chapter_mode': 'replace'},
+        disableAnimations: true,
+      );
+      final field = find.byKey(const ValueKey('reader-find-field'));
+      final editor = find.descendant(
+        of: field,
+        matching: find.byType(EditableText),
+      );
+      final before = history.entry?['textOffset'];
+
+      Future<void> shortcut() async {
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+
+      await shortcut();
+      expect(field, findsOneWidget);
+      expect(tester.widget<EditableText>(editor).focusNode.hasFocus, isTrue);
+      await shortcut();
+      expect(field, findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(history.entry?['textOffset'], before);
+
+      await shortcut();
+      await tester.enterText(field, '第 29 段');
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('reader-find-result-0')));
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(history.entry?['chapterId'], 'c1');
+      expect(history.entry?['textOffset'], greaterThan(0));
+    });
+  }
+
   testWidgets('经典主题顶部与单行动作齐全，入口都接真实 callbacks', (tester) async {
     final semantics = tester.ensureSemantics();
     try {

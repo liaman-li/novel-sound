@@ -620,9 +620,15 @@ class _ReaderPageState extends State<ReaderPage>
         body: _errorView(),
       );
     }
-    return MediaQuery(
+    final reader = MediaQuery(
       data: readerMediaQueryWithCutoutInsets(MediaQuery.of(context)),
       child: Builder(builder: _buildReader),
+    );
+    if (!isMediaDesktop) return reader;
+    return Focus(
+      autofocus: !isWindowsDesktop,
+      onKeyEvent: _handleFindShortcut,
+      child: reader,
     );
   }
 }
