@@ -119,7 +119,11 @@ class ReaderBookmarkStore {
     return operation;
   }
 
-  Future<List<ReaderBookmark>> loadBook(String bookId) => _serialize((
+  Future<List<ReaderBookmark>> loadBook(String bookId) => _snapshot(bookId);
+
+  Future<List<ReaderBookmark>> backupSnapshot() => _snapshot(null);
+
+  Future<List<ReaderBookmark>> _snapshot(String? bookId) => _serialize((
     box,
   ) async {
     final records = <ReaderBookmark>[];
@@ -129,13 +133,31 @@ class ReaderBookmarkStore {
         // Preserve corrupt data for recovery; do not present it as an empty box.
         throw const FormatException('书签记录无法读取');
       }
-      if (record.bookId == bookId) records.add(record);
+      if (bookId == null || record.bookId == bookId) records.add(record);
     }
     records.sort((a, b) {
       final order = b.createdAt.compareTo(a.createdAt);
       return order == 0 ? a.key.compareTo(b.key) : order;
     });
     return List.unmodifiable(records);
+  });
+
+  Future<int> mergeBackup(
+    Iterable<ReaderBookmark> records, {
+    bool dryRun = false,
+  }) => _serialize((box) async {
+    final missing = {
+      for (final record in records)
+        if (!box.containsKey(record.key)) record.key: record.toMap(),
+    };
+    if (missing.isNotEmpty && box.length + missing.length > maxEntries) {
+      throw StateError('恢复后会超过 $maxEntries 条书签上限');
+    }
+    if (!dryRun && missing.isNotEmpty) {
+      await box.putAll(missing);
+      changes.value++;
+    }
+    return missing.length;
   });
 
   Future<void> add(ReaderBookmark record) => _serialize((box) async {

@@ -12,6 +12,8 @@ import 'package:fqapp/pages/library_backup_page.dart';
 import 'package:fqapp/services/app_theme.dart';
 import 'package:fqapp/services/encrypted_hive.dart';
 import 'package:fqapp/services/library_store.dart';
+import 'package:fqapp/services/reader_bookmark_store.dart';
+import 'package:fqapp/services/reader_underline_store.dart';
 import 'package:fqapp/services/shelf_group_store.dart';
 import 'package:fqapp/services/shelf_store.dart';
 
@@ -30,6 +32,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     directory = await Directory.systemTemp.createTemp('fqapp-backup-page-');
     Hive.init(directory.path);
+    ReaderBookmarkStore.hiveReady = true;
+    ReaderUnderlineStore.hiveReady = true;
     await library.init();
     await shelf.init();
     await groups.init();

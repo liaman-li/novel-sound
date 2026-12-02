@@ -189,6 +189,11 @@ class ReaderRangeUnderline {
 /// endpoint, so this stays on the device. Identity is (book, chapter,
 /// paragraph), and a paragraph's id wins over its ordinal because titles and
 /// pictures can shift the ordinal between parses.
+typedef ReaderUnderlineSnapshot = ({
+  List<ReaderUnderline> paragraphs,
+  List<ReaderRangeUnderline> selections,
+});
+
 class ReaderUnderlineStore {
   ReaderUnderlineStore({HiveInterface? hive, this.maxEntries = 2000})
     : _hive = hive ?? Hive;
@@ -333,6 +338,52 @@ class ReaderUnderlineStore {
       changes.value++;
     },
     onUnavailable: null,
+    failWhenUnavailable: true,
+  );
+
+  Future<ReaderUnderlineSnapshot> backupSnapshot() => _serialize(
+    (box) async {
+      final paragraphs = <ReaderUnderline>[];
+      final selections = <ReaderRangeUnderline>[];
+      for (final raw in box.values) {
+        final paragraph = ReaderUnderline.fromMap(raw);
+        final selection = ReaderRangeUnderline.fromMap(raw);
+        if (paragraph != null) {
+          paragraphs.add(paragraph);
+        } else if (selection != null) {
+          selections.add(selection);
+        } else {
+          throw const FormatException('划线记录无法读取');
+        }
+      }
+      return (paragraphs: paragraphs, selections: selections);
+    },
+    onUnavailable: (paragraphs: const [], selections: const []),
+    failWhenUnavailable: true,
+  );
+
+  Future<int> mergeBackup(
+    Iterable<ReaderUnderline> paragraphs,
+    Iterable<ReaderRangeUnderline> selections, {
+    bool dryRun = false,
+  }) => _serialize(
+    (box) async {
+      final missing = {
+        for (final mark in paragraphs)
+          if (!box.containsKey(mark.key)) mark.key: mark.toMap(),
+        for (final mark in selections)
+          if (!box.containsKey(mark.key)) mark.key: mark.toMap(),
+      };
+      if (missing.isNotEmpty && box.length + missing.length > maxEntries) {
+        throw StateError('恢复后会超过 $maxEntries 条划线上限');
+      }
+      if (!dryRun && missing.isNotEmpty) {
+        await box.putAll(missing);
+        changes.value++;
+      }
+      return missing.length;
+    },
+    onUnavailable: 0,
     failWhenUnavailable: true,
   );
 
