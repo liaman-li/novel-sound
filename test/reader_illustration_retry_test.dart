@@ -82,19 +82,21 @@ void main() {
         await cache.putFile(url, _healthyPng, key: otherSizeKey);
         return cache;
       });
-      addTearDown(cache!.dispose);
+      expect(cache, isNotNull);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 300,
-              height: 300,
-              child: ReaderIllustration(
-                image: ChapterImage(url: url),
-                cacheManager: cache,
-                maxDecodeWidth: width,
-                maxDecodeHeight: height,
+      await tester.runAsync(
+        () => tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 300,
+                height: 300,
+                child: ReaderIllustration(
+                  image: ChapterImage(url: url),
+                  cacheManager: cache,
+                  maxDecodeWidth: width,
+                  maxDecodeHeight: height,
+                ),
               ),
             ),
           ),
@@ -104,7 +106,7 @@ void main() {
       final retry = find.text('重试插图');
       await _waitFor(tester, () => retry.evaluate().isNotEmpty);
       expect(requests, 0);
-      await tester.tap(find.text('复制诊断'));
+      await tester.runAsync(() => tester.tap(find.text('复制诊断')));
       await _waitFor(tester, () => find.text('已复制诊断').evaluate().isNotEmpty);
       expect(copied, contains(AppBuildInfo.label));
       expect(copied, contains('尝试次数：1'));
@@ -116,7 +118,7 @@ void main() {
       expect(copied, isNot(contains(root.path)));
       expect(requests, 0);
 
-      await tester.tap(retry);
+      await tester.runAsync(() => tester.tap(retry));
       await _waitFor(
         tester,
         () => tester
@@ -127,12 +129,15 @@ void main() {
       expect(retry, findsNothing);
 
       await tester.runAsync(() async {
-        final replacement = await cache.getFileFromCache(url);
+        final replacement = await cache!.getFileFromCache(url);
         expect(await replacement!.file.readAsBytes(), _healthyPng);
         expect(await cache.getFileFromCache(resizedKey), isNull);
         expect(await cache.getFileFromCache(otherSizeKey), isNotNull);
       });
       await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(
+        () => cache!.dispose().timeout(const Duration(seconds: 10)),
+      );
     });
   }
 }
