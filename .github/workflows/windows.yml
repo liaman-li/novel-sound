@@ -72,6 +72,7 @@ jobs:
           test/local_proxy_discovery_test.dart test/core_proxy_settings_panel_test.dart
           test/proxy_startup_recovery_test.dart
           test/reader_illustration_retry_test.dart test/reader_illustration_heif_test.dart
+          test/comment_image_decode_test.dart test/comment_reply_images_test.dart
       - name: Verify reader improvements for the Windows test package
         shell: pwsh
         run: |
