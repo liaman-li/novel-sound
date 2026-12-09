@@ -105,7 +105,8 @@ void main() {
           debugDefaultTargetPlatformOverride = null;
         });
 
-        await tester.pumpWidget(
+        await pumpReaderWidget(
+          tester,
           MaterialApp(
             home: ReaderPage(
               bookId: 'book-space-paged',
@@ -163,7 +164,8 @@ void main() {
         debugDefaultTargetPlatformOverride = null;
       });
 
-      await tester.pumpWidget(
+      await pumpReaderWidget(
+        tester,
         MaterialApp(
           home: DesktopAppFrame(
             child: ReaderPage(
@@ -213,7 +215,7 @@ void main() {
       await tester.tap(
         find.descendant(of: sidebar, matching: find.text('第二章 归途')),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.textContaining('第二章 归途'), findsWidgets);
       final chapterTwoController = tester
           .widget<ListView>(find.byKey(const ValueKey('reader-paragraph-list')))
@@ -242,7 +244,8 @@ void main() {
         debugDefaultTargetPlatformOverride = null;
       });
 
-      await tester.pumpWidget(
+      await pumpReaderWidget(
+        tester,
         MaterialApp(
           home: DesktopAppFrame(
             child: ReaderPage(
