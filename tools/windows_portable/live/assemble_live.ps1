@@ -1,6 +1,8 @@
 $ErrorActionPreference='Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_REPOSITORY -ne 'liaman-li/novel-sound') {throw 'Requires the hosted test environment'}
 & "$PSScriptRoot/inject.ps1" -Lib (Resolve-Path lib).Path
+dart analyze lib/portable_online.dart lib/pages/reader_page.dart lib/pages/search_page.dart lib/main.dart
+if ($LASTEXITCODE) { throw "Reader probe analysis failed" }
 $target=Join-Path $env:RUNNER_TEMP online
 New-Item -ItemType Directory -Path $target | Out-Null
 foreach ($id in 1,2) {

@@ -2,11 +2,11 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:path/path.dart' as p;
 import 'package:fqapp/pages/reader_page.dart';
-import 'package:fqapp/services/api_client.dart';
+import 'package:fqapp/pages/search_page.dart';
 import 'package:fqapp/services/desktop_platform.dart';
 import 'package:fqapp/services/last_read_launcher.dart';
 import 'package:fqapp/services/library_store.dart';
@@ -57,38 +57,38 @@ Future<void> onlineReaderTrial() async {
       phase = 'empty profile';
       check(shelf.records().isEmpty && library.historySnapshot().isEmpty);
       phase = 'search';
-      final api = ApiClient.instance;
-      Future<void> addBook() async {
-        final tabs = await api.searchTabs('西游记');
-        final books = tabs
-            .expand((t) => t.items)
-            .where(
-              (b) =>
-                  b.kind == 'book' &&
-                  b.title.contains('西游记') &&
-                  b.author.contains('吴承恩'),
-            );
-        check(books.isNotEmpty);
-        final book = books.firstWhere(
-          (b) => b.title == '西游记',
-          orElse: () => books.first,
-        );
-        note('real search OK matches=${books.length}');
-        phase = 'add shelf';
-        await shelf.add(book);
-        await Hive.box<dynamic>('shelf').flush();
-        check(shelf.containsItem(book));
-        note('shelf saved');
-      }
-
-      try {
-        await addBook();
-      } catch (e) {
-        if (phase != 'search') rethrow;
-        note('search retry ${e.runtimeType}');
-        await Future<void>.delayed(const Duration(seconds: 2));
-        await addBook();
-      }
+      final navigator = DesktopPlatform.navigatorKey.currentState!;
+      final key = GlobalKey<State<SearchPage>>();
+      final closed = navigator.push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => SearchPage(
+            key: key,
+            initialCategory: SearchCategory.book,
+            initialQuery: '西游记',
+          ),
+        ),
+      );
+      await waitFor(() => visibleTrialBooks(key.currentState) != null, 50);
+      await WidgetsBinding.instance.endOfFrame;
+      final books = visibleTrialBooks(key.currentState)!.where(
+        (b) =>
+            b.kind == 'book' &&
+            b.title.contains('西游记') &&
+            b.author.contains('吴承恩'),
+      );
+      check(books.isNotEmpty);
+      final book = books.firstWhere(
+        (b) => b.title == '西游记',
+        orElse: () => books.first,
+      );
+      note('real search OK matches=${books.length}');
+      phase = 'add shelf';
+      await shelf.add(book);
+      await Hive.box<dynamic>('shelf').flush();
+      check(shelf.containsItem(book));
+      note('shelf saved');
+      navigator.pop();
+      await closed;
     }
     phase = 'load shelf';
     final book = shelf.records().single.item;
@@ -109,6 +109,7 @@ Future<void> onlineReaderTrial() async {
       10,
     );
     final context = DesktopPlatform.navigatorKey.currentState!.overlay!.context;
+    if (!context.mounted) throw StateError('reader navigator detached');
     // Open from the saved shelf entry, then resume using the real last-read action.
     unawaited(openLastReadBook(context, item: first ? book : null));
     Future<void> verifyFrame(int index) async {
@@ -156,7 +157,7 @@ Future<void> onlineReaderTrial() async {
       note('staged signed update; requesting restart');
       await update.restart();
     } else {
-      flag(step + '.done').writeAsStringSync('$pid', flush: true);
+      flag('$step.done').writeAsStringSync('$pid', flush: true);
     }
   } catch (e) {
     // No URLs, tokens, book data or exception bodies in public CI logs.
