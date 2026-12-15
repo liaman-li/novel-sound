@@ -101,10 +101,35 @@ if ($test) {
 } else {
     [IO.Compression.ZipFile]::ExtractToDirectory("$env:RUNNER_TEMP\Fqapp-Portable-Windows-x64-Test.zip", $lab)
 }
-$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-$shortcut.TargetPath = "$lab\fqapp.exe"
-$shortcut.WorkingDirectory = $env:RUNNER_TEMP
-$shortcut.Save()
+# WScript.Shell.TargetPath rejects Chinese names on an English runner.
+# Use the Unicode Windows shortcut interface, keeping the non-ASCII test.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+public static class TestLink {
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    class ShellLink { }
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown),
+        Guid("000214F9-0000-0000-C000-000000000046")]
+    interface IShellLinkW {
+        void GetPath(); void GetIDList(); void SetIDList();
+        void GetDescription(); void SetDescription(); void GetWorkingDirectory();
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string path);
+        void GetArguments(); void SetArguments(); void GetHotkey(); void SetHotkey();
+        void GetShowCmd(); void SetShowCmd(); void GetIconLocation(); void SetIconLocation();
+        void SetRelativePath(); void Resolve();
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+    }
+    public static void Create(string target, string cwd, string link) {
+        var shortcut = (IShellLinkW)new ShellLink();
+        shortcut.SetPath(target);
+        shortcut.SetWorkingDirectory(cwd);
+        ((IPersistFile)shortcut).Save(link, true);
+    }
+}
+'@
+[TestLink]::Create("$lab\fqapp.exe",$env:RUNNER_TEMP,$link)
 $pinned = @{}
 foreach ($path in $link,"$lab\fqapp.exe","$lab\versions\A\slot.signed","$lab\versions\A\data\app.so") {
     $pinned[$path] = (Get-FileHash -LiteralPath $path).Hash
@@ -143,7 +168,7 @@ try {
         Require-True ((Read-Text $active) -eq 'A') 'Failed to restore A'
         Close-Child $restored
         Wait-End $again
-        Require-True ((Read-Text $err) -match 'GET /B.zip HTTP/.*200') 'Expected actual HTTP transfer'
+        Require-True ((Read-Text "$probe\http-success") -eq [string](Get-Item -LiteralPath "$lab\feed\B.zip").Length) 'Expected an entire HTTP transfer on retry'
         Write-Output 'PASS B wrote 75%, B terminated, interrupted rollback, original shortcut restored A and read B data'
     } else {
         # Original deliverable with no injected data probes or fault hooks.

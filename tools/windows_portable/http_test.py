@@ -40,6 +40,8 @@ class Feed(http.server.BaseHTTPRequestHandler):
                     time.sleep(0.02)
             else:
                 self.wfile.write(data)
+                if current == "ok" and self.path == "/B.zip":
+                    (root / "probe/http-success").write_text(str(len(data)), encoding="ascii")
         except (ConnectionError, OSError):
             pass
 
