@@ -48,6 +48,9 @@ function Find-Child($supervisor,$slot) {
     Wait-Until $supervisor { (Read-Text $events) -match $pattern } "child $slot"
     $id = [int][regex]::Match((Read-Text $events), $pattern).Groups[1].Value
     $child = Get-Process -Id $id
+    # Get-Process attaches by PID. Retain a handle while the child is alive
+    # or .ExitCode is null on Windows even for a successful WaitForExit.
+    $null = $child.SafeHandle
     Wait-Until $child { $child.Refresh(); $null -ne $child.MainModule } 'app module'
     Require-True ($child.Path -eq "$lab\versions\$slot\fqapp.exe") 'Unexpected child path'
     return $child
