@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 import zipfile
 
@@ -43,6 +44,13 @@ def fetch(run_id, commit, name, expected):
     print(f"Verified {name} from {commit} ({run_id}): {digest}", flush=True)
 
 
-fetch(49454965580, "c393c2b2c145dc3e2d8e80efeb092c22751ada7a", "portable-runtime", ["runtime.zip"])
-fetch(49455671738, "382710b2e87c44273efd437921d7787955477b02", "portable-payload",
-      ["kit-1.so", "kit-2.so", "probe-1.so", "probe-2.so"])
+base = "55b41d7f29da3dc818caccc3231748d728d42650"
+fetch(49539574330, base, "portable-runtime", ["runtime.zip"])
+if sys.argv[1:] == ["online"]:
+    fetch(49540323686, "39d9a3b8baea3abb15cb904018fb490856d036c0",
+          "portable-reader-live", ["live-1.so", "live-2.so"])
+elif not sys.argv[1:]:
+    fetch(49539574358, base, "portable-payload",
+          ["kit-1.so", "kit-2.so", "probe-1.so", "probe-2.so"])
+else:
+    raise ValueError("Unexpected test mode")

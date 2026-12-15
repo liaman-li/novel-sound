@@ -13,6 +13,25 @@ permissions:
   contents: read
   actions: read
 jobs:
+  online:
+    if: github.repository == 'liaman-li/novel-sound'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Use an independent Windows profile and signed online test builds
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+      - name: Verify runtime and online reader builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/windows_portable/inputs.py online
+      - run: ./tools/windows_portable/bundle.ps1 -Online
+      - name: Online search, shelf, reading, chapter switch, rollback and upgrade
+        run: ./tools/windows_portable/verify.ps1 -Mode live
   verify:
     if: github.repository == 'liaman-li/novel-sound'
     runs-on: windows-latest

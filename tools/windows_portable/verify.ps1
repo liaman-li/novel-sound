@@ -1,5 +1,5 @@
 # Real Windows tests run only on disposable, hosted VMs in this fork.
-param([ValidateSet('kit','probe')][string]$Mode)
+param([ValidateSet('kit','probe','live')][string]$Mode)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_REPOSITORY -ne 'liaman-li/novel-sound' -or
@@ -10,6 +10,7 @@ $events = "$lab\state\events.log"
 $active = "$lab\state\active"
 $probe = "$lab\probe"
 $test = $Mode -eq 'probe'
+$live = $Mode -eq 'live'
 
 function Require-True($condition, $what) {
     if (!$condition) {throw $what}
@@ -32,7 +33,7 @@ function Read-Text($file) {
 }
 function Wait-Until($proc,[scriptblock]$check,$label) {
     $elapsed = [Diagnostics.Stopwatch]::StartNew()
-    while ($elapsed.Elapsed.TotalSeconds -lt 105) {
+    while ($elapsed.Elapsed.TotalSeconds -lt 180) {
         if (& $check) { return }
         if ($proc.HasExited) { throw "$label exited=$($proc.ExitCode)" }
         if ([IO.File]::Exists("$probe\error.txt")) {throw "Probe failed while awaiting $label"}
@@ -105,7 +106,7 @@ function Check-Unchanged {
     }
 }
 $fixture = Join-Path $env:RUNNER_TEMP "$Mode-signed"
-if ($test) {
+if ($test -or $live) {
     Copy-Item -LiteralPath $fixture -Destination $lab -Recurse
     New-Item -ItemType Directory -Path $probe | Out-Null
 } else {
@@ -146,6 +147,10 @@ foreach ($path in $link,"$lab\fqapp.exe","$lab\versions\A\slot.signed","$lab\ver
 }
 $server = $null
 try {
+    if ($live) {
+        Put-Text "$probe\step" 'read'
+        Put-Text "$probe\fault" 'rollback'
+    }
     if ($test) {
         $out = "$env:RUNNER_TEMP\http.out"
         $err = "$env:RUNNER_TEMP\http.err"
@@ -158,7 +163,40 @@ try {
     $parent = Start-Shortcut
     $a = Find-Child $parent 'A'
     Wait-Healthy $parent $a 'A'
-    if ($test) {
+    if ($live) {
+        Put-Text "$probe\step" 'interrupt'
+        Wait-Until $parent { $a.HasExited } 'real search, reading and update'
+        Require-True ($a.ExitCode -eq 0) 'Reader did not exit cleanly'
+        $trial = Find-Child $parent 'B'
+        Wait-Until $trial { (Read-Text "$probe\interrupt.done") -eq [string]$trial.Id } 'resume and next chapter in B'
+        Require-True ((Read-Text $active) -eq 'trial') 'B already committed'
+        Stop-Exact $trial "$lab\versions\B\fqapp.exe"
+        Wait-Until $parent { (Read-Text "$probe\paused") -eq "$($parent.Id) rollback" } 'rollback pause'
+        Stop-Exact $parent "$lab\fqapp.exe"
+        Put-Text "$probe\fault" ''
+        Put-Text "$probe\step" 'rollback'
+        $second = Start-Shortcut
+        $old = Find-Child $second 'A'
+        Wait-Healthy $second $old 'A'
+        Require-True ((Read-Text $active) -eq 'A') 'Recovering A failed'
+        Put-Text "$probe\step" 'resume'
+        Wait-Until $second { $old.HasExited } 'post-rollback resume and retry'
+        Require-True ($old.ExitCode -eq 0) 'Recovered A exit failed'
+        $new = Find-Child $second 'B'
+        Wait-Healthy $second $new 'B'
+        Wait-Until $new { (Read-Text "$probe\resume.done") -eq [string]$new.Id } 'continued reading in B'
+        Wait-Until $second { (Read-Text $active) -eq 'B' } 'B commit'
+        Close-Child $new
+        Wait-End $second
+        Put-Text "$probe\step" 'reopen'
+        $again = Start-Shortcut
+        $latest = Find-Child $again 'B'
+        Wait-Healthy $again $latest 'B'
+        Wait-Until $latest { (Read-Text "$probe\reopen.done") -eq [string]$latest.Id } 'reopen and read saved position'
+        Close-Child $latest
+        Wait-End $again
+        Write-Output 'PASS live reading, interrupted rollback, recovery, verified upgrade and cold resume'
+    } elseif ($test) {
         Put-Text "$probe\step" 'write'
         Put-Text "$probe\go" 'yes'
         Wait-Until $parent { [IO.File]::Exists("$probe\staged") } 'download and verify from the Dart client'
