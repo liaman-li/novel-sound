@@ -114,7 +114,7 @@ if ($phase -eq 'compile') {
             Put-Text "$pwd\lib\main.dart" ("import 'ab_observe.dart' as ab;"+[Environment]::NewLine+$patched)
             Copy-Item -LiteralPath "$PSScriptRoot\observe.dart" -Destination lib/ab_observe.dart
             $defines=(@('FQAPP_BUILD_CHANNEL=ci',"FQAPP_BUILD_SHA=$rev") | ForEach-Object {[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_))}) -join ','
-            flutter assemble --no-version-check --output=build -dTargetPlatform=windows-x64 -dTrackWidgetCreation=false -dBuildMode=release -dTargetFile=lib/main.dart -dTreeShakeIcons=false -dDartObfuscation=false "--DartDefines=$defines" release_bundle_windows-x64_assets
+            flutter assemble --no-version-check --output=build -dTargetPlatform=windows-x64 -dTrackWidgetCreation=false -dBuildMode=release '-dTargetFile=lib/main.dart' -dTreeShakeIcons=false -dDartObfuscation=false "--DartDefines=$defines" release_bundle_windows-x64_assets
             Require-True ($LASTEXITCODE -eq 0) 'flutter assemble'
             $payload="$lab\versions\$which\data\app.so"
             Copy-Item -LiteralPath $payload -Destination "$s\$which.original"
