@@ -1,0 +1,47 @@
+name: Windows portable update and recovery
+on:
+  push:
+    branches: [feat/windows-portable-updater-lab]
+    paths:
+      - '.github/workflows/portable-verify.yml'
+      - 'tools/windows_portable/*.cs'
+      - 'tools/windows_portable/*.py'
+      - 'tools/windows_portable/*.txt'
+      - 'tools/windows_portable/*.ps1'
+      - '!tools/windows_portable/assemble.ps1'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.repository == 'liaman-li/novel-sound'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test signed metadata, ZIP paths and architecture
+        run: ./tools/windows_portable/package_test.ps1
+      - name: Test interruption boundaries, timeouts and locks
+        run: ./tools/windows_portable/launcher_test.ps1
+      - name: Verify pinned runtime and application artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/windows_portable/inputs.py
+      - name: Sign two isolated pairs with independent ephemeral keys
+        run: ./tools/windows_portable/bundle.ps1
+      - name: Verify original kit, persistent switch, missing DLL and retry
+        run: ./tools/windows_portable/verify.ps1 -Mode kit
+      - name: Verify network failures, real writes and two interrupted processes
+        run: ./tools/windows_portable/verify.ps1 -Mode probe
+      - name: Upload only the tested kit and its checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Windows-portable-update-trial
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/Fqapp-Portable-Windows-x64-Test.zip
+            ${{ runner.temp }}/Fqapp-Portable-Windows-x64-Test.zip.sha256
