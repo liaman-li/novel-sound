@@ -20,6 +20,13 @@ jobs:
         run: ./ab-lab/cloud.ps1 fetch
       - name: Original unmodified ZIPs in two subdirectories via one shortcut
         run: ./ab-lab/cloud.ps1 smoke
+      - name: Ensure the SDK setup script can extract Flutter
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null 2>&1; then
+            choco install unzip --yes --no-progress
+          fi
+          unzip -v
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           flutter-version: '3.50.0'
