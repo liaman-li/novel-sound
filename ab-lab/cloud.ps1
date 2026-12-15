@@ -17,7 +17,9 @@ function Open-Entry {
     $start.UseShellExecute=$true
     $start.FileName=$link
     $p=[Diagnostics.Process]::Start($start)
-    Require-True ($p -and $p.MainModule.FileName -eq "$lab\fqapp.exe") 'Unexpected shortcut process'
+    Require-True ($null -ne $p) 'No shortcut process'
+    Wait-Check $p { $p.Refresh(); $null -ne $p.MainModule } 'launcher module not yet visible'
+    Require-True ($p.MainModule.FileName -eq "$lab\fqapp.exe") 'Unexpected shortcut process'
     return $p
 }
 function Wait-Check($proc,[scriptblock]$predicate,$reason) {
@@ -34,6 +36,7 @@ function Record-Child($launcher,$which) {
     Wait-Check $launcher { (Read-Text $events) -match $pattern } 'missing child'
     $number=[regex]::Match((Read-Text $events),$pattern).Groups[1].Value
     $child=Get-Process -Id $number
+    Wait-Check $child { $child.Refresh(); $null -ne $child.MainModule } 'child module not yet visible'
     Require-True ($child.Path -eq "$lab\versions\$which\fqapp.exe") 'unexpected app path'
     return $child
 }
