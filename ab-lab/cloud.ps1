@@ -82,8 +82,13 @@ if ($phase -eq 'smoke') {
         foreach ($dll in 'flutter_windows.dll','fqapi_core.dll') {
             Require-True ($loaded -contains "$lab\versions\$which\$dll") "not loaded $dll"
         }
-        Require-True ($child.CloseMainWindow() -and $child.WaitForExit(25000) -and $child.ExitCode -eq 0) 'original close failed'
-        Require-True ($p.WaitForExit(10000) -and $p.ExitCode -eq $(if ($which -eq 'A'){15}else{14})) 'unexpected original acknowledgement'
+        Require-True ($child.CloseMainWindow()) "could not request close $which"
+        Require-True ($child.WaitForExit(25000)) "original did not exit $which"
+        Require-True ($p.WaitForExit(10000)) 'original supervisor did not exit'
+        # Only the native parent owns the original CreateProcess handle.
+        $expectedCode=if ($which -eq 'A'){15}else{14}
+        Require-True ($p.ExitCode -eq $expectedCode) "unexpected original acknowledgement $($p.ExitCode)"
+        Require-True ((Read-Text $events) -match "(?m)^$($p.Id) exit $which 0\r?$") "non-zero original exit $which"
         Write-Output "ORIGINAL $which PASS window responsive, engine and core local, normal exit"
     }
     Put-Text "$s\B.confirmed" ''
