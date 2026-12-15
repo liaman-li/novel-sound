@@ -19,7 +19,14 @@ function Put-Text($file, $value) {
 }
 function Read-Text($file) {
     if ([IO.File]::Exists($file)) {
-        try { return [IO.File]::ReadAllText($file) } catch [IO.IOException] {}
+        # A polling reader must not deny append or journal replacement.
+        try {
+            $stream = [IO.File]::Open($file, 'Open', 'Read', [IO.FileShare]'ReadWrite, Delete')
+            try {
+                $reader = [IO.StreamReader]::new($stream)
+                try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+            } finally { $stream.Dispose() }
+        } catch [IO.IOException] {}
     }
     return ''
 }
@@ -160,7 +167,8 @@ try {
         Wait-Until $b { (Read-Text "$probe\written") -eq [string]$b.Id } 'B data flush'
         Require-True ((Read-Text $active) -eq 'trial') 'Unexpected early commit'
         Stop-Exact $b "$lab\versions\B\fqapp.exe"
-        Wait-Until $parent { (Read-Text $events).Contains("$($parent.Id) rollback") } 'rollback'
+        Wait-Until $parent { (Read-Text "$probe\paused") -eq "$($parent.Id) rollback" } 'rollback'
+        Require-True ((Read-Text $active) -eq 'trial') 'Missed the rollback interruption'
         Stop-Exact $parent "$lab\fqapp.exe"
         Put-Text "$probe\fault" ''
         Put-Text "$probe\step" 'verify'

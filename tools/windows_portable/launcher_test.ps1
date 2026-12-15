@@ -71,7 +71,13 @@ if ($LASTEXITCODE) { throw 'Failed to compile test launcher' }
 
 function Write-Probe($path, $text) { [IO.File]::WriteAllText($path, $text) }
 function Read-Probe($path) {
-    if ([IO.File]::Exists($path)) { return [IO.File]::ReadAllText($path) }
+    if ([IO.File]::Exists($path)) {
+        $stream = [IO.File]::Open($path, 'Open', 'Read', [IO.FileShare]'ReadWrite, Delete')
+        try {
+            $reader = [IO.StreamReader]::new($stream)
+            try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+        } finally { $stream.Dispose() }
+    }
     return ''
 }
 function Assert-Probe($ok, $reason) {
@@ -142,7 +148,7 @@ function Test-Launcher($caseName, $mode='good', $fault='', $expected='A') {
     try {
         $process = Open-Shortcut
         if ($fault) {
-            Wait-Probe { (Read-Probe $events).Contains("$($process.Id) $fault") } $fault
+            Wait-Probe { (Read-Probe "$probe\paused") -eq "$($process.Id) $fault" } $fault
             Assert-Probe ($process.MainModule.FileName -eq "$dir\fqapp.exe") 'Wrong launcher'
             $process.Kill()
             Assert-Probe ($process.WaitForExit(5000)) 'Cannot interrupt test supervisor'

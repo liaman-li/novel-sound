@@ -85,7 +85,11 @@ static class Launcher
 #if PORTABLE_TEST
         if (Directory.Exists(Path.Combine(Root, "probe")) &&
             Read(Path.Combine(Root, "probe", "fault")) == message)
+        {
+            // Synchronize fault injection separately from best-effort logging.
+            Publish(Path.Combine(Root, "probe", "paused"), Supervisor + " " + message);
             Thread.Sleep(60000);
+        }
 #endif
     }
 
