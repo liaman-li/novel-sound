@@ -1,0 +1,47 @@
+name: Isolated Windows portable recovery experiment
+on:
+  push:
+    branches: [verify/windows-ab-recovery-20261215]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test:
+    if: github.repository == 'liaman-li/novel-sound'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Retrieve and pin both historical portable ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./ab-lab/cloud.ps1 fetch
+      - name: Original unmodified ZIPs in two subdirectories via one shortcut
+        run: ./ab-lab/cloud.ps1 smoke
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 95dbdfc77bbc88ea173cde0511f314e991eeea2e
+          path: srcA
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 2274ac53a637df65dbc5a57dd3486c415e8df7f1
+          path: srcB
+          persist-credentials: false
+      - name: Build observation hooks into each matching Dart AOT payload
+        run: ./ab-lab/cloud.ps1 compile
+      - name: Real startup, player, synthetic data, interrupted write trial and rollback
+        run: ./ab-lab/cloud.ps1 data
+      - name: Show only synthetic test evidence
+        if: always()
+        run: |
+          Get-ChildItem -Path "$env:RUNNER_TEMP/ab test*/lab-state/*.txt" -File | ForEach-Object {
+            Write-Output $_.Name
+            Get-Content -LiteralPath $_.FullName -Tail 65
+          }
