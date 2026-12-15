@@ -46,7 +46,7 @@ void main() {
   );
 
   testWidgets(
-    'PluginSourceHomeBody renders all 5 media channel chips and degrades undeclared media channels',
+    'PluginSourceHomeBody shows seven ordered channels and degrades unsupported ones',
     (tester) async {
       const dramaOnly = InstalledPlugin(
         id: 'org.fqapp.short_drama_discover',
@@ -64,14 +64,22 @@ void main() {
       );
 
       await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(body: PluginSourceHomeBody(plugin: dramaOnly)),
+        MaterialApp(
+          home: Scaffold(
+            body: PluginSourceHomeBody(
+              plugin: dramaOnly,
+              loader: (_, _) async => const [],
+            ),
+          ),
         ),
       );
       await tester.pump();
 
-      for (final label in ['小说', '听书', '短剧', '漫剧', '漫画']) {
-        expect(find.text(label), findsOneWidget);
+      var left = -1.0;
+      for (final label in ['推荐', '小说', '短剧', '漫剧', '漫画', '听书', '短篇']) {
+        final position = tester.getTopLeft(find.text(label)).dx;
+        expect(position, greaterThan(left));
+        left = position;
       }
 
       await tester.tap(
@@ -79,6 +87,9 @@ void main() {
       );
       await tester.pump();
       expect(find.text('当前书源不支持「漫画频道」'), findsOneWidget);
+      await tester.tap(find.text('短篇'));
+      await tester.pumpAndSettle();
+      expect(find.text('当前书源不支持「短篇频道」'), findsOneWidget);
     },
   );
 }

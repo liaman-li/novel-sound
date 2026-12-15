@@ -19,7 +19,9 @@ import '../services/fair_memory.dart';
 import '../services/library_store.dart';
 import '../services/chapter_cache_store.dart';
 import '../services/media_history_store.dart';
+import '../services/reader_device.dart';
 import '../services/reader_history.dart';
+import '../services/reader_menu_settings.dart';
 import '../services/shelf_store.dart';
 import '../services/shelf_toggle.dart';
 import '../services/user_facing_error.dart';
@@ -137,6 +139,9 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   ComicReadingMode _comicMode = ComicReadingMode.inherit;
   ComicReadingMode _defaultMode = ComicReadingMode.strip;
   late final Future<void> _readingModesReady = _loadReadingModes();
+  final _device = ReaderDevice();
+  ReaderMenuSettings? _menuSettings;
+  bool _deviceActive = true;
   bool _progressReady = false;
   bool _appActive = true;
   bool _sessionActive = false;
@@ -161,6 +166,15 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     AudioFloatingRouteScope.configure(context, hidden: true);
+    _device.updateOrientationRoute(context, (settings) {
+      if (settings != null) _menuSettings = settings;
+      _syncOrientation();
+    });
+  }
+
+  void _syncOrientation() {
+    if (!_deviceActive || widget.chapters.isEmpty) return;
+    unawaited(_device.syncOrientation(_menuSettings?.screenOrientation));
   }
 
   @override
@@ -173,6 +187,9 @@ class _ComicReaderPageState extends State<ComicReaderPage>
     _appActive =
         WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _deviceActive =
+        _appActive ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.inactive;
     _chapterIndex = widget.chapters.isEmpty
         ? 0
         : widget.startIndex.clamp(0, widget.chapters.length - 1);
@@ -188,6 +205,7 @@ class _ComicReaderPageState extends State<ComicReaderPage>
 
   @override
   void dispose() {
+    if (ReaderDevice.supportsOrientation) unawaited(_device.close());
     _imageRequest?.cancel();
     _nextImageRequest?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -205,6 +223,14 @@ class _ComicReaderPageState extends State<ComicReaderPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final active = state == AppLifecycleState.resumed;
+    if (state != AppLifecycleState.inactive) {
+      _deviceActive = active;
+      if (active) {
+        _syncOrientation();
+      } else {
+        unawaited(_device.syncOrientation(null));
+      }
+    }
     if (!active && _appActive) {
       _settleReadTime();
       _sessionActive = false;

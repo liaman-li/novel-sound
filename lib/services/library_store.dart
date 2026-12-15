@@ -46,6 +46,23 @@ String historyStorageKeyFor(
   return '$normalized:$kind:$contentId';
 }
 
+({String source, String id}) bookIdentityFromReaderId(String readerId) {
+  if (readerId.startsWith('shuqi:')) {
+    return (source: shuqiSourceId, id: readerId.substring('shuqi:'.length));
+  }
+  final separator = readerId.indexOf(':book:');
+  if (separator > 0 && !readerId.startsWith('legado:')) {
+    return (
+      source: readerId.substring(0, separator),
+      id: readerId.substring(separator + ':book:'.length),
+    );
+  }
+  return (
+    source: readerId.startsWith('legado:') ? 'legado' : ShelfIdentity.fanqie,
+    id: readerId,
+  );
+}
+
 abstract interface class ReaderStore {
   Future<Map<String, dynamic>?> historyEntry(String id);
 

@@ -62,7 +62,7 @@ class ClassicHomeRankRail extends StatelessWidget {
         8 +
         scaler.scale(13) * 1.35 * 2 +
         4 +
-        scaler.scale(11) * 1.3;
+        (scaler.scale(11) * 1.3).ceilToDouble();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/models/chapter_media.dart';
@@ -12,6 +13,7 @@ import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/pages/comic_reader_page.dart';
 import 'package:fqapp/services/comic_page_layout.dart';
 import 'package:fqapp/services/library_store.dart';
+import 'package:fqapp/services/reader_menu_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fakes.dart';
@@ -443,6 +445,73 @@ void main() {
     );
     await _leave(tester);
   });
+
+  testWidgets(
+    'Android comic settings share the novel orientation without changing bars',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        ReaderMenuSettings.preferenceKey: jsonEncode({
+          'screenOrientation': '1',
+        }),
+      });
+      const channel = MethodChannel('fqapp/reader');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      Iterable<int?> orientations() => calls
+          .where((call) => call.method == 'setReaderOrientation')
+          .map((call) => call.arguments['orientation'] as int?);
+
+      await tester.pumpWidget(
+        _app(store: _ComicStore(), provider: _providerFor(portrait)),
+      );
+      await tester.pumpAndSettle();
+      expect(orientations(), [1]);
+      final navigator = Navigator.of(
+        tester.element(find.byType(ComicReaderPage)),
+      );
+      navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+      await tester.pumpAndSettle();
+      expect(orientations().last, isNull);
+      await const ReaderMenuSettings().withAutoRotate(true).save();
+      navigator.pop();
+      await tester.pump();
+      expect(orientations().last, isNull);
+      await tester.pumpAndSettle();
+      expect(orientations().last, 0);
+
+      await tester.tap(find.byTooltip('阅读设置'));
+      await tester.pumpAndSettle();
+      final toggle = find.byKey(const ValueKey('reader-auto-rotate'));
+      expect(find.text('自动旋转'), findsOneWidget);
+      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+      expect(orientations().last, 0);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      expect(orientations().last, 1);
+      expect((await ReaderMenuSettings.load()).text('screenOrientation'), '1');
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(orientations().last, 1);
+      await _leave(tester);
+      expect(
+        calls.last.method == 'stop' || orientations().last == null,
+        isTrue,
+      );
+      expect(calls.map((call) => call.method), isNot(contains('setImmersive')));
+      expect(calls.first.arguments['session'], isNotEmpty);
+      expect(
+        calls.map((call) => call.arguments['session']).toSet(),
+        hasLength(1),
+      );
+    },
+    variant: TargetPlatformVariant({TargetPlatform.android}),
+  );
 
   testWidgets('comics inherit the global mode until they save an override', (
     tester,

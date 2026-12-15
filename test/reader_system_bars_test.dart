@@ -12,8 +12,10 @@ import 'package:fqapp/pages/reader_page.dart';
 import 'package:fqapp/widgets/wenku/wenku_segments.dart';
 import 'package:fqapp/services/app_theme.dart';
 import 'package:fqapp/services/chapter_text_formatter.dart';
+import 'package:fqapp/services/reader_menu_settings.dart';
 import 'package:fqapp/services/reader_preferences.dart';
 import 'package:fqapp/widgets/reader/reader_paged_view.dart';
+import 'package:fqapp/widgets/reader/settings/reader_settings_widgets.dart';
 import 'support/fakes.dart';
 import 'support/reader_settings_nav.dart';
 
@@ -41,6 +43,67 @@ void main() {
       .where((call) => call.method == 'setImmersive')
       .map((call) => call.arguments['enabled'] as bool)
       .toList();
+
+  testWidgets('自动旋转与屏幕方向共用设置，重进阅读页恢复竖屏', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final toggle = find.byKey(const ValueKey('reader-auto-rotate'));
+    final navigator = GlobalKey<NavigatorState>();
+    await pumpReaderWidget(
+      tester,
+      MaterialApp(navigatorKey: navigator, home: const Scaffold()),
+    );
+
+    Future<void> openSettings() async {
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => _reader()),
+      );
+      await pumpReaderAndSettle(tester);
+      await tester.tapAt(tester.getRect(_surface).center);
+      await pumpReaderAndSettle(tester);
+      await tester.tap(find.byKey(const ValueKey('reader-settings')));
+      await pumpReaderAndSettle(tester);
+      await openReaderSettingsCategory(tester, 'page');
+      expect(toggle.hitTestable(), findsOneWidget);
+      expect(immersiveRequests(), [true]);
+    }
+
+    Iterable<int?> orientations() => calls
+        .where((call) => call.method == 'setReaderOrientation')
+        .map((call) => call.arguments['orientation'] as int?);
+
+    await openSettings();
+    expect(tester.widget<ReaderSettingsSwitchRow>(toggle).value, isTrue);
+    expect(orientations(), [0]);
+    await tester.tap(toggle);
+    await pumpReaderAndSettle(tester);
+    expect(orientations(), [0, 1]);
+    expect((await ReaderMenuSettings.load()).text('screenOrientation'), '1');
+    await closeReaderSettingsSheet(tester);
+    expect(immersiveRequests(), [true]);
+    navigator.currentState!.pop();
+    await pumpReaderAndSettle(tester);
+    final owner = calls.firstWhere((call) => call.method == 'setImmersive');
+    for (final method in ['setReaderOrientation', 'stop']) {
+      final request = calls.lastWhere((call) => call.method == method);
+      expect(request.arguments['session'], owner.arguments['session']);
+    }
+
+    calls.clear();
+    await openSettings();
+    expect(orientations(), [1]);
+    expect(tester.widget<ReaderSettingsSwitchRow>(toggle).value, isFalse);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpReaderAndSettle(tester);
+    expect(orientations(), [1, 1]);
+    await tester.tap(toggle);
+    await pumpReaderAndSettle(tester);
+    expect(orientations().last, 0);
+    expect((await ReaderMenuSettings.load()).text('screenOrientation'), '0');
+    await closeReaderSettingsSheet(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('system confirmation focus loss keeps reader bars owned', (
     tester,

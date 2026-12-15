@@ -7,6 +7,7 @@ import 'package:fqapp/pages/plugin_novel_pages.dart';
 import 'package:fqapp/pages/plugin_source_pages.dart';
 import 'package:fqapp/services/plugin_manager.dart';
 import 'package:fqapp/services/plugin_media_router.dart';
+import 'package:fqapp/widgets/home/classic_home_rank_rail.dart';
 import 'package:fqapp/widgets/home/home_media_card.dart';
 
 void main() {
@@ -46,43 +47,281 @@ void main() {
   });
 
   testWidgets(
-    'compact home keeps the first title and ranking above the dock after retry',
+    'recommendation shows TOP before the grid and ignores late board results',
     (tester) async {
-      await tester.binding.setSurfaceSize(const Size(320, 640));
+      await tester.binding.setSurfaceSize(const Size(407, 904));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      var attempts = 0;
+      final channels = <String>[];
+      final boards = <String>[];
+      final delayed = Completer<List<PluginRankItem>>();
+      PluginRankItem entry(String id) => PluginRankItem(
+        rank: 1,
+        bookId: id,
+        title: '榜首作品-$id',
+        author: '作者',
+        score: '128万热度',
+      );
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: Padding(
-              padding: const EdgeInsets.only(top: 130),
-              child: PluginSourceHomeBody(
-                plugin: officialPlugin,
-                hasHomeToolbar: true,
-                loader: (plugin, channel) async {
-                  if (++attempts == 1) throw StateError('UPSTREAM_ERROR');
-                  return [example];
-                },
-              ),
+            body: PluginSourceHomeBody(
+              plugin: officialPlugin,
+              hasHomeToolbar: true,
+              loader: (_, channel) async {
+                channels.add(channel);
+                return [example];
+              },
+              rankingsLoader: (_, board) async {
+                boards.add(board);
+                if (board == 'completed') return delayed.future;
+                return [entry(board)];
+              },
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('UPSTREAM_ERROR'), findsNothing);
-      expect(find.text('切换书源').hitTestable(), findsOneWidget);
-      await tester.tap(find.text('重试'));
+      expect(channels, ['recommend']);
+      expect(find.byType(ClassicHomeRankRail), findsOneWidget);
+      expect(find.text('书源切换入口'), findsNothing);
+      expect(find.text('更多'), findsOneWidget);
+      expect(find.text('128万热度'), findsOneWidget);
+      for (final label in ['推荐榜', '完本榜', '巅峰榜', '口碑榜']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      final positions = [
+        '推荐',
+        '排行榜',
+        'TOP 1',
+        '为你推荐',
+        example.title,
+      ].map((label) => tester.getTopLeft(find.text(label)).dy).toList();
+      expect(positions, orderedEquals([...positions]..sort()));
+
+      await tester.tap(find.text('完本榜'));
+      await tester.pump();
+      await tester.tap(find.text('推荐榜'));
+      delayed.complete([entry('completed')]);
       await tester.pumpAndSettle();
-      expect(find.text('榜单').hitTestable(), findsOneWidget);
-      expect(find.text('搜索'), findsNothing);
-      expect(find.text('分类'), findsNothing);
-      expect(
-        tester.getBottomLeft(find.text(example.title)).dy,
-        lessThan(640 - 72),
-      );
+      expect(find.text('榜首作品-default'), findsOneWidget);
+      expect(find.text('榜首作品-completed'), findsNothing);
+      await tester.tap(find.text('巅峰榜'));
+      await tester.pumpAndSettle();
+      expect(find.text('榜首作品-peak'), findsOneWidget);
+
+      await tester.tap(find.text('小说'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ClassicHomeRankRail), findsNothing);
+      expect(find.text('为你推荐'), findsNothing);
+      expect(find.text('书源切换入口'), findsNothing);
+      await tester.tap(find.text('推荐'));
+      await tester.pumpAndSettle();
+      expect(find.text('榜首作品-peak'), findsOneWidget);
+      expect(boards, ['default', 'completed', 'peak']);
+      expect(channels, ['recommend', 'novel', 'recommend']);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'plugin categories use the classic three-column layout and retain search',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(400, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final requestedTabs = <int>[];
+      final searches = <String>[];
+      const categoryPlugin = InstalledPlugin(
+        id: 'org.fqapp.category_layout',
+        name: '分类测试书源',
+        version: '1',
+        author: 'test',
+        description: '',
+        zipPath: '/tmp/categories.zip',
+        capabilities: ['categories', 'search'],
+        httpHosts: [],
+        signedRequestHosts: [],
+        trustLevel: 'official',
+        enabled: true,
+      );
+      List<PluginCategoryItem> categories(String prefix, {int count = 6}) => [
+        for (var index = 0; index < count; index++)
+          PluginCategoryItem(
+            id: '$prefix-$index',
+            name: '$prefix-$index',
+            count: index,
+          ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PluginSourceCategoryPage(
+              plugin: categoryPlugin,
+              loader: (_, tab) async {
+                requestedTabs.add(tab);
+                return categories(tab == 1 ? '玄幻' : '都市');
+              },
+              searchLoader: (_, query) async {
+                searches.add(query);
+                return const [];
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(requestedTabs, [1]);
+      for (final value in [1, 2, 3, 4]) {
+        expect(
+          find.byKey(ValueKey('plugin_category_tab_$value')),
+          findsOneWidget,
+        );
+      }
+      expect(find.text('热门标签'), findsNWidgets(2));
+      expect(find.text('1 本'), findsOneWidget);
+      final chipRects = [
+        for (var index = 0; index < 3; index++)
+          tester.getRect(
+            find.byKey(ValueKey('plugin_category_tile_玄幻-${index}_玄幻-$index')),
+          ),
+      ];
+      for (final rect in chipRects.skip(1)) {
+        expect(rect.width, closeTo(chipRects.first.width, 0.5));
+      }
+      expect(chipRects[0].top, closeTo(chipRects[1].top, 0.5));
+      expect(chipRects[1].top, closeTo(chipRects[2].top, 0.5));
+      expect(chipRects.first.height, 30);
+      expect(chipRects[1].left - chipRects[0].right, closeTo(7, 0.5));
+
+      await tester.tap(find.byKey(const ValueKey('plugin_category_tab_2')));
+      await tester.pumpAndSettle();
+      expect(requestedTabs, [1, 2]);
+      expect(find.text('都市-0'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('plugin_category_tile_都市-0_都市-0')),
+      );
+      await tester.pumpAndSettle();
+      expect(searches, ['都市-0']);
+      final searchField = tester.widget<TextField>(
+        find.byKey(const Key('search-input')),
+      );
+      expect(searchField.controller?.text, '都市-0');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('plugin categories preserve optional legacy dimension aliases', () {
+    for (final key in ['group', 'dimension', 'dim']) {
+      expect(
+        PluginCategoryItem.fromJson({'name': '女帝', key: '3145728'}).group,
+        '3145728',
+      );
+    }
+  });
+
+  testWidgets(
+    'plugin category groups scroll and collapse like the classic page',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(400, 500));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const categoryPlugin = InstalledPlugin(
+        id: 'org.fqapp.category_dimensions',
+        name: '维度测试书源',
+        version: '1',
+        author: 'test',
+        description: '',
+        zipPath: '/tmp/category-dimensions.zip',
+        capabilities: ['categories'],
+        httpHosts: [],
+        signedRequestHosts: [],
+        trustLevel: 'official',
+        enabled: true,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PluginSourceCategoryPage(
+              plugin: categoryPlugin,
+              loader: (_, _) async => [
+                for (var index = 0; index < 36; index++)
+                  PluginCategoryItem(id: 'theme-$index', name: '题材$index'),
+                const PluginCategoryItem(
+                  id: 'role-1',
+                  name: '女帝',
+                  group: 'role',
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('热门标签'), findsNWidgets(2));
+      expect(find.text('角色'), findsNWidgets(2));
+      expect(
+        find.byKey(const ValueKey('plugin_category_tile_theme-30_题材30')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('plugin_category_expand_0')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('plugin_category_tile_theme-30_题材30')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('category_dim_1')));
+      await tester.pumpAndSettle();
+      final list = tester.widget<ListView>(
+        find.byKey(const ValueKey('plugin_category_tile_list')),
+      );
+      expect(list.controller!.offset, greaterThan(0));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('compact home keeps the first title above the dock after retry', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var attempts = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.only(top: 130),
+            child: PluginSourceHomeBody(
+              plugin: officialPlugin,
+              hasHomeToolbar: true,
+              rankingsLoader: (_, _) async => const [],
+              loader: (plugin, channel) async {
+                if (++attempts == 1) throw StateError('UPSTREAM_ERROR');
+                return [example];
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('UPSTREAM_ERROR'), findsNothing);
+    expect(find.text('切换书源').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('榜单').hitTestable(), findsNothing);
+    expect(find.text('为你推荐'), findsOneWidget);
+    expect(find.byType(ClassicHomeRankRail), findsNothing);
+    expect(find.text('搜索'), findsNothing);
+    expect(find.text('分类'), findsNothing);
+    expect(
+      tester.getBottomLeft(find.text(example.title)).dy,
+      lessThan(640 - 72),
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'source search focuses on entry and retries only the submitted query',
@@ -110,13 +349,17 @@ void main() {
         isTrue,
       );
       expect(
-        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        tester
+            .widget<TextButton>(find.byKey(const Key('search-submit')))
+            .onPressed,
         isNull,
       );
       await tester.enterText(field, ' 1984 ');
       await tester.pump();
       expect(
-        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        tester
+            .widget<TextButton>(find.byKey(const Key('search-submit')))
+            .onPressed,
         isNotNull,
       );
       await tester.tap(find.text('搜索'));
@@ -193,7 +436,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('暂无章节目录'), findsNothing);
       expect(find.textContaining('UPSTREAM_ERROR'), findsNothing);
-      expect(find.text('加入书架'), findsOneWidget);
+      expect(find.byKey(const Key('detail_shelf_button')), findsOneWidget);
       await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
       expect(find.text('暂无章节目录'), findsOneWidget);
@@ -219,6 +462,7 @@ void main() {
           home: Scaffold(
             body: PluginSourceHomeBody(
               plugin: officialPlugin,
+              rankingsLoader: (_, _) async => const [],
               loader: (_, _) async => const [
                 PluginDiscoverItem(
                   bookId: 'b1',
@@ -340,13 +584,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(StoryCover), findsOneWidget);
-      expect(find.text('卖报小郎君'), findsOneWidget);
-      expect(find.text('已完结'), findsOneWidget);
-      expect(find.text('380.0万字'), findsOneWidget);
-      expect(find.text('9.6分'), findsOneWidget);
-      expect(find.text('#探案'), findsOneWidget);
+      expect(find.textContaining('卖报小郎君'), findsOneWidget);
+      expect(find.textContaining('完结'), findsWidgets);
+      expect(find.textContaining('380万字'), findsOneWidget);
+      expect(find.textContaining('9.6'), findsOneWidget);
+      expect(find.text('探案'), findsOneWidget);
+      expect(find.text('官方全媒体书源'), findsOneWidget);
       expect(find.text('开始阅读'), findsOneWidget);
-      expect(find.text('目录（共 2 章）'), findsOneWidget);
+      expect(find.text('完结 共2章'), findsOneWidget);
       expect(find.text('第一章 牢狱之灾'), findsOneWidget);
     },
   );

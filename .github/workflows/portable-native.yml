@@ -14,7 +14,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 183b3c996a49cd627225d234263dac2f3166491d
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
@@ -34,6 +33,11 @@ jobs:
       - name: Retain native dependencies only
         run: |
           $dir = 'build/windows/x64/runner/Release'
+          foreach ($name in 'novel_official.zip','short_drama_discover.zip') {
+            if (Test-Path -LiteralPath "$dir/data/flutter_assets/assets/plugins/$name") {
+              throw "Retired plugin in the new runtime: $name"
+            }
+          }
           Copy-Item LICENSE "$dir/LICENSE.txt"
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $out = [IO.Compression.ZipFile]::Open((Join-Path $pwd 'runtime.zip'), 'Create')

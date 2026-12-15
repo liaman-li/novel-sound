@@ -189,7 +189,6 @@ abstract final class ShelfProjection {
         !local &&
             facts.cacheScanComplete &&
             row.kind == 'book' &&
-            row.source == ShelfIdentity.fanqie &&
             facts.cachedContentKeys.contains(row.contentKey),
     };
   }

@@ -49,7 +49,8 @@ class ReaderMenuSettings {
 
   static const preferenceKey = 'reader_menu_settings_v1';
   static const capacity = 8;
-  static Future<void> _writes = Future.value();
+  static Future<void>? _writes;
+  static ReaderMenuSettings? _pending;
 
   static const defaults = <String, dynamic>{
     'readBottomToolbarHidden': [
@@ -147,6 +148,16 @@ class ReaderMenuSettings {
 
   ReaderMenuSettings update(Map<String, dynamic> changes) =>
       copyWith(config: effective.update(changes));
+
+  int get screenOrientation => integer('screenOrientation');
+
+  bool get autoRotate => switch (screenOrientation) {
+    1 || 2 || 4 || 5 => false,
+    _ => true,
+  };
+
+  ReaderMenuSettings withAutoRotate(bool enabled) =>
+      update({'screenOrientation': enabled ? '0' : '1'});
 
   // v1 saved the effective defaults on every settings change, so a persisted
   // `showBrightnessView: true` cannot establish that the reader enabled it.
@@ -298,8 +309,12 @@ class ReaderMenuSettings {
     return cleaned;
   }
 
-  static Future<ReaderMenuSettings> load() async {
-    final preferences = await SharedPreferences.getInstance();
+  static Future<ReaderMenuSettings> load() async =>
+      fromPreferences(await SharedPreferences.getInstance());
+
+  static ReaderMenuSettings fromPreferences(SharedPreferences preferences) {
+    final pending = _pending;
+    if (pending != null) return pending;
     final encoded = preferences.getString(preferenceKey);
     if (encoded == null) return ReaderMenuSettings.fromJson(defaults);
     try {
@@ -311,13 +326,21 @@ class ReaderMenuSettings {
 
   Future<void> save() {
     final encoded = jsonEncode(toJson());
-    final write = _writes.then((_) async {
+    _pending = this;
+    final write = (_writes ?? Future<void>.value()).then((_) async {
       final preferences = await SharedPreferences.getInstance();
       if (!await preferences.setString(preferenceKey, encoded)) {
         throw StateError('阅读菜单设置保存失败');
       }
     });
-    _writes = write.catchError((Object _) {});
+    final queued = write.catchError((Object _) {});
+    _writes = queued;
+    queued.then((_) {
+      if (_writes == queued) {
+        _writes = null;
+        _pending = null;
+      }
+    });
     return write;
   }
 

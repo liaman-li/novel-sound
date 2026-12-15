@@ -44,7 +44,6 @@ import '../services/player_load_diagnostics.dart';
 import '../services/player_preferences.dart';
 import '../services/pip_service.dart';
 import '../services/player_style_config.dart';
-import '../services/plugin_manager.dart';
 import '../services/quality_memory.dart';
 import '../services/swipe_guide_store.dart';
 import '../widgets/player/playlet_comment_panel.dart';

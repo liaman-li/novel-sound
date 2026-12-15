@@ -270,6 +270,11 @@ extension _ReaderPageConfiguration on _ReaderPageState {
     }
   }
 
+  void _syncOrientation() {
+    if (!_preferencesReady || !_deviceActive || _chapters.isEmpty) return;
+    unawaited(_device.syncOrientation(_menuSettings.screenOrientation));
+  }
+
   void _changeMenuSettings(ReaderMenuSettings settings) {
     final previous = _menuSettings;
     _captureScrollProgress(updateTextOffset: true);
@@ -294,14 +299,18 @@ extension _ReaderPageConfiguration on _ReaderPageState {
         settings.text('readThemeMode.v1')) {
       _applyReaderTheme(settings.text('readThemeMode.v1'));
     }
+    _applyDeviceSettings();
+  }
+
+  void _applyDeviceSettings() {
     _syncKeepLight();
     _syncVolumeKeyEnabled();
     _syncSystemBars();
+    _syncOrientation();
     unawaited(
       _device.configureReader(
-        orientation: settings.integer('screenOrientation'),
-        bodyToCutout: settings.flag('readBodyToLh', true),
-        avoidCutout: settings.flag('paddingDisplayCutouts'),
+        bodyToCutout: _menuSettings.flag('readBodyToLh', true),
+        avoidCutout: _menuSettings.flag('paddingDisplayCutouts'),
       ),
     );
   }

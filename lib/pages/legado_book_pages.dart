@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/legado_book_source.dart';
@@ -12,6 +13,8 @@ import '../services/aggregated_novel_search.dart';
 import '../services/plugin_media_router.dart';
 import '../services/shelf_store.dart';
 import '../widgets/book_source_switcher.dart';
+import '../widgets/home/home_design.dart';
+import '../widgets/home/home_shelf.dart';
 import 'legado_source_manager_page.dart';
 import 'plugin_novel_pages.dart';
 import 'shuqi_detail_page.dart';
@@ -610,9 +613,7 @@ class _LegadoSearchPageState extends State<LegadoSearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    final title = widget.initialSource != null
-        ? '${widget.initialSource!.bookSourceName} · 搜索'
-        : '小说多源聚合搜索';
+    final palette = HomePalette.of(context);
     final visibleResults = _exactOnly
         ? _results
               .where((entry) => entry.exactMatchField(_searchedQuery) != null)
@@ -621,36 +622,97 @@ class _LegadoSearchPageState extends State<LegadoSearchPage> {
     final candidateGroups = groupNovelSearchCandidates(visibleResults);
 
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _ctrl,
-                    textInputAction: TextInputAction.search,
-                    onChanged: (_) => _onQueryChanged(),
-                    onSubmitted: (_) => _doSearch(),
-                    decoration: InputDecoration(
-                      hintText: '输入书名或作者，搜索官方、书旗及已启用书源',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
+      backgroundColor: palette.canvas,
+      appBar: AppBar(
+        backgroundColor: palette.canvas,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        elevation: 0,
+        toolbarHeight: 56,
+        leadingWidth: 48,
+        leading: IconButton(
+          tooltip: '返回',
+          onPressed: () => Navigator.maybePop(context),
+          icon: Icon(LucideIcons.chevron_left, size: 22, color: palette.ink),
+        ),
+        titleSpacing: 0,
+        title: Container(
+          constraints: const BoxConstraints(minHeight: 40),
+          margin: const EdgeInsets.only(right: homeGutter),
+          decoration: BoxDecoration(
+            color: palette.searchBar,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: TextField(
+            key: const Key('search-input'),
+            controller: _ctrl,
+            autofocus: widget.initialQuery.trim().isEmpty,
+            textInputAction: TextInputAction.search,
+            onChanged: (_) => _onQueryChanged(),
+            onSubmitted: (_) => _doSearch(),
+            style: TextStyle(fontSize: 14, color: palette.ink),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: widget.initialSource != null
+                  ? '在「${widget.initialSource!.bookSourceName}」中搜索'
+                  : '多源聚合搜索：书名或作者',
+              hintStyle: TextStyle(fontSize: 13.5, color: palette.muted),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 10,
+              ),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              suffixIconConstraints: const BoxConstraints(minWidth: 48),
+              suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _ctrl,
+                builder: (context, value, _) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (value.text.isNotEmpty)
+                      IconButton(
+                        tooltip: '清空',
+                        onPressed: () {
+                          _ctrl.clear();
+                          _onQueryChanged();
+                        },
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 36,
+                          height: 36,
+                        ),
+                        icon: Icon(
+                          LucideIcons.x,
+                          size: 16,
+                          color: palette.muted,
+                        ),
                       ),
-                      isDense: true,
+                    TextButton(
+                      onPressed: _searching ? _cancelSearch : _doSearch,
+                      style: TextButton.styleFrom(
+                        foregroundColor: palette.accentText,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        minimumSize: const Size(48, 40),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        _searching ? '取消' : '搜索',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: _searching ? _cancelSearch : _doSearch,
-                  child: Text(_searching ? '取消' : '搜索'),
-                ),
-              ],
+              ),
             ),
           ),
+        ),
+      ),
+      body: Column(
+        children: [
           SwitchListTile.adaptive(
             key: const Key('novel-search-exact-only-mode'),
             contentPadding: const EdgeInsets.symmetric(horizontal: 12),

@@ -55,7 +55,7 @@ import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
 import '../widgets/media_card.dart';
 import '../widgets/missing_illustration_chapters.dart';
-import '../widgets/plugin_source_unavailable_view.dart';
+import 'plugin_manager_page.dart';
 import '../widgets/settings/settings_widgets.dart';
 import '../widgets/theme_backdrop.dart';
 import '../widgets/wenku/wenku_ui.dart';
@@ -239,6 +239,9 @@ class _DetailPageState extends State<DetailPage> {
   bool get _isManga => widget.item.kind == 'manga';
   bool get _isBook => widget.item.kind == 'book';
   String get _contentId => widget.item.seriesId ?? widget.item.id;
+  String get _readerId => _isBook
+      ? historyStorageKeyFor(_contentId, 'book', source: widget.item.source)
+      : _contentId;
   String get _chapterUnit => _isVideo
       ? '集'
       : _isManga
@@ -337,7 +340,7 @@ class _DetailPageState extends State<DetailPage> {
     if (active != null) {
       if (!active.value.running) {
         WholeBookDownload.release(active);
-      } else if (active.book.id == _contentId) {
+      } else if (active.book.id == _readerId) {
         _download = active;
         active.addListener(_onDownloadChanged);
       }
@@ -2197,12 +2200,12 @@ class _DetailPageState extends State<DetailPage> {
   }) async {
     await ReaderChapterOrder.instance.load();
     final ordered = ReaderChapterOrder.instance.chapters(
-      _contentId,
+      _readerId,
       _allChapters,
     );
     var startIndex = 0;
     if (!includeIllustrations) {
-      final cached = await cache.cachedChapterIds(_contentId);
+      final cached = await cache.cachedChapterIds(_readerId);
       if (!mounted) return;
       startIndex = ordered.indexWhere(
         (chapter) => !cached.contains(chapter.itemId),
@@ -2219,7 +2222,7 @@ class _DetailPageState extends State<DetailPage> {
       WholeBookDownload.start(
         cache: cache,
         book: CachedBook(
-          id: _contentId,
+          id: _readerId,
           title: widget.item.title,
           cover: widget.item.cover,
           chapters: _allChapters,
@@ -2295,7 +2298,7 @@ class _DetailPageState extends State<DetailPage> {
                     },
                   ),
                 if (active != null &&
-                    active.book.id == _contentId &&
+                    active.book.id == _readerId &&
                     !active.value.running &&
                     active.value.missingIllustrationChapters.isNotEmpty)
                   MissingIllustrationChapters(
@@ -2375,7 +2378,7 @@ class _DetailPageState extends State<DetailPage> {
         'manga' => await ReaderHistory(
           scopedHistoryStore(store, 'manga'),
         ).load(_contentId),
-        _ => await ReaderHistory(store).load(_contentId),
+        _ => await ReaderHistory(store).load(_readerId),
       };
       if (saved?['kind'] != null &&
           saved?['kind'] != widget.item.kind &&
@@ -2405,7 +2408,7 @@ class _DetailPageState extends State<DetailPage> {
         )
       : _isBook
       ? ReaderChapterOrder.instance.resolveResumeSourceIndex(
-          _contentId,
+          _readerId,
           _allChapters,
           saved,
         )
@@ -2466,7 +2469,7 @@ class _DetailPageState extends State<DetailPage> {
             : ChapterCacheStore.instance);
     if (cache == null) return;
     try {
-      final ids = await cache.cachedChapterIds(_contentId);
+      final ids = await cache.cachedChapterIds(_readerId);
       if (!mounted || generation != _loadGeneration) return;
       setState(() => _cachedChapterIds = ids);
     } catch (_) {
@@ -2555,7 +2558,7 @@ class _DetailPageState extends State<DetailPage> {
           restored ??
           (_isBook || _isAudio
               ? ReaderChapterOrder.instance.defaultStartIndex(
-                  _contentId,
+                  _readerId,
                   _allChapters,
                 )
               : 0);
@@ -2616,7 +2619,7 @@ class _DetailPageState extends State<DetailPage> {
       ),
       _ => ReaderPage(
         bookDetail: _bookDetail,
-        bookId: _contentId,
+        bookId: _readerId,
         title: widget.item.title,
         cover: widget.item.cover,
         readerStore: widget.readerStore,
@@ -2651,7 +2654,7 @@ class _DetailPageState extends State<DetailPage> {
   Future<CachedBook?> _cachedCatalogue() async {
     try {
       return await (widget.chapterCache ?? ChapterCacheStore.instance)
-          .cachedBook(_contentId);
+          .cachedBook(_readerId);
     } catch (_) {
       return null;
     }
@@ -2719,7 +2722,7 @@ Future<void> openBookDetail(
     );
     return;
   }
-  if (PluginManager.instance.sourceSeparationEnabled) {
+  if (!PluginManager.instance.usesCore(item.source)) {
     final plugin = PluginManager.instance.resolvePluginForItemSource(
       item.source,
     );
@@ -2748,22 +2751,22 @@ Future<void> openBookDetail(
             appBar: AppBar(
               title: Text(item.title.isNotEmpty ? item.title : '作品详情'),
             ),
-            body: PluginSourceUnavailableView(
-              featureLabel: '作品详情与目录',
-              onRecovered: (recovered) {
-                Navigator.pushReplacement<void, void>(
-                  routeCtx,
-                  MaterialPageRoute<void>(
-                    builder: (_) => PluginNovelDetailPage(
-                      plugin: recovered,
-                      bookId: bookId,
-                      initialTitle: item.title,
-                      initialItem: discoverItem,
-                      channelId: channelId,
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('原书源 ${item.source} 不可用，请安装或启用后重新打开'),
+                  TextButton(
+                    onPressed: () => Navigator.push<void>(
+                      routeCtx,
+                      MaterialPageRoute(
+                        builder: (_) => const PluginManagerPage(),
+                      ),
                     ),
+                    child: const Text('管理插件'),
                   ),
-                );
-              },
+                ],
+              ),
             ),
           ),
         ),

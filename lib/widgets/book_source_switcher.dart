@@ -1,3 +1,4 @@
+import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../pages/legado_book_pages.dart';
@@ -5,12 +6,11 @@ import '../pages/legado_source_manager_page.dart';
 import '../pages/plugin_manager_page.dart';
 import '../services/legado_source_store.dart';
 import '../services/plugin_manager.dart';
+import 'home/home_design.dart';
+import 'home/home_hero.dart';
 
-/// Compact first-class book source switcher chip for the home top bar.
-///
-/// Under strict book-source separation, the default source is the built-in
-/// official full-media WASM plugin (`org.fqapp.novel_official`), side-by-side
-/// with third-party WASM plugins and Legado JSON book sources.
+/// Compact first-class book source switcher capsule for the home top bar.
+/// Matches the top-right category capsule geometry and palette in [HomeHero].
 class BookSourceSwitcherChip extends StatelessWidget {
   const BookSourceSwitcherChip({super.key});
 
@@ -22,85 +22,62 @@ class BookSourceSwitcherChip extends StatelessWidget {
         LegadoSourceStore.instance,
       ]),
       builder: (context, _) {
-        final separated = PluginManager.instance.sourceSeparationEnabled;
         final activeLegado = LegadoSourceStore.instance.activeSource;
-        final activePlugin = separated
-            ? PluginManager.instance.effectiveActivePlugin
-            : PluginManager.instance.activePlugin;
-        final cs = Theme.of(context).colorScheme;
+        final activePlugin = PluginManager.instance.activePlugin;
+        final palette = HomePalette.of(context);
+        final minimal = palette.isMinimal;
+        final height = minimal ? 44.0 : HomeHero.searchBarHeight;
+        final radius = minimal ? 16.0 : HomeHero.searchBarRadius;
+        final border = minimal
+            ? Border.all(color: palette.line, width: 0.6)
+            : null;
 
         final isLegado = activeLegado != null;
         final isPlugin = !isLegado && activePlugin != null;
-        final isUnavailable = separated && !isLegado && !isPlugin;
-
-        final label = isLegado
-            ? activeLegado.bookSourceName
+        final label =
+            activeLegado?.bookSourceName ?? activePlugin?.name ?? '默认书源';
+        final icon = isLegado
+            ? LucideIcons.code_xml
             : (isPlugin
-                  ? activePlugin.name
-                  : (isUnavailable ? '书源未就绪' : '默认书源'));
+                  ? (activePlugin.isOfficial
+                        ? LucideIcons.badge_check
+                        : LucideIcons.layers)
+                  : LucideIcons.book_open);
 
-        final bgColor = isUnavailable
-            ? cs.errorContainer
-            : (isLegado
-                  ? cs.secondaryContainer
-                  : (isPlugin
-                        ? cs.primaryContainer
-                        : cs.surfaceContainerHighest.withValues(alpha: 0.72)));
-        final fgColor = isUnavailable
-            ? cs.onErrorContainer
-            : (isLegado
-                  ? cs.onSecondaryContainer
-                  : (isPlugin ? cs.onPrimaryContainer : cs.onSurfaceVariant));
-
-        return Material(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(16),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => showBookSourceSwitcherSheet(context),
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 230, minHeight: 36),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    isUnavailable
-                        ? Icons.warning_amber_rounded
-                        : (isLegado
-                              ? Icons.code
-                              : (isPlugin
-                                    ? (activePlugin.isOfficial
-                                          ? Icons.verified_outlined
-                                          : Icons.extension_outlined)
-                                    : Icons.menu_book_outlined)),
-                    size: 14,
-                    color: fgColor,
-                  ),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: fgColor,
-                        fontWeight: FontWeight.w600,
-                      ),
+        return GestureDetector(
+          key: const Key('home_source_switcher_button'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => showBookSourceSwitcherSheet(context),
+          child: Container(
+            height: height,
+            padding: EdgeInsets.symmetric(horizontal: minimal ? 12 : 10),
+            decoration: BoxDecoration(
+              color: palette.searchBar,
+              borderRadius: BorderRadius.circular(radius),
+              border: border,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: minimal ? 16 : 15,
+                  color: minimal ? palette.muted : palette.ink,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: minimal ? FontWeight.w500 : null,
+                      color: palette.ink,
                     ),
                   ),
-                  if (isPlugin || isLegado) ...[
-                    const SizedBox(width: 8),
-                    Text(
-                      '切换',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.labelMedium?.copyWith(color: fgColor),
-                    ),
-                  ],
-                  Icon(Icons.keyboard_arrow_down, size: 15, color: fgColor),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         );
@@ -109,9 +86,6 @@ class BookSourceSwitcherChip extends StatelessWidget {
   }
 }
 
-/// Modal bottom sheet allowing first-class switching between WASM Plugin Book
-/// Sources (defaulting to the official full-media plugin) and Legado JSON
-/// Book Sources side-by-side.
 Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
   await Future.wait([
     PluginManager.instance.init(),
@@ -129,13 +103,8 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
           LegadoSourceStore.instance,
         ]),
         builder: (ctx, _) {
-          final separated = PluginManager.instance.sourceSeparationEnabled;
           final activeLegado = LegadoSourceStore.instance.activeSource;
-          final activePlugin = separated
-              ? PluginManager.instance.effectiveActivePlugin
-              : PluginManager.instance.activePlugin;
-          final defaultStatus =
-              PluginManager.instance.defaultOfficialPluginStatus;
+          final activePlugin = PluginManager.instance.activePlugin;
           final enabledPlugins = PluginManager.instance.plugins
               .where(
                 (p) =>
@@ -208,64 +177,27 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                         ],
                       ),
                       const SizedBox(height: 8),
-                      if (!separated)
-                        ListTile(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          tileColor:
-                              activePlugin == null && activeLegado == null
-                              ? cs.primaryContainer.withValues(alpha: 0.45)
-                              : null,
-                          leading: const Icon(Icons.menu_book_outlined),
-                          title: const Text('内置默认（番茄）'),
-                          subtitle: const Text('首页 / 搜索 / 分类 / 榜单 / 详情 / 评论'),
-                          trailing: activePlugin == null && activeLegado == null
-                              ? current
-                              : null,
-                          onTap: () async {
-                            await PluginManager.instance.setActiveSource(null);
-                            await LegadoSourceStore.instance.setActiveSource(
-                              null,
-                            );
-                            if (sheetCtx.mounted) Navigator.pop(sheetCtx);
-                          },
-                        )
-                      else if (defaultStatus != DefaultPluginStatus.ready)
-                        ListTile(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          tileColor: cs.errorContainer.withValues(alpha: 0.45),
-                          leading: Icon(
-                            Icons.warning_amber_rounded,
-                            color: cs.error,
-                          ),
-                          title: Text(
-                            defaultStatus == DefaultPluginStatus.disabled
-                                ? '官方全媒体书源（已禁用）'
-                                : (defaultStatus ==
-                                          DefaultPluginStatus.corrupted
-                                      ? '官方全媒体书源（已损坏）'
-                                      : '官方全媒体书源（未安装）'),
-                          ),
-                          subtitle: const Text('点击一键启用或恢复默认官方插件'),
-                          trailing: FilledButton.tonal(
-                            onPressed: () async {
-                              await LegadoSourceStore.instance.setActiveSource(
-                                null,
-                              );
-                              await PluginManager.instance
-                                  .recoverDefaultOfficialPlugin();
-                              if (sheetCtx.mounted) Navigator.pop(sheetCtx);
-                            },
-                            child: Text(
-                              defaultStatus == DefaultPluginStatus.disabled
-                                  ? '启用'
-                                  : '恢复默认',
-                            ),
-                          ),
+                      ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
                         ),
+                        tileColor: activePlugin == null && activeLegado == null
+                            ? cs.primaryContainer.withValues(alpha: 0.45)
+                            : null,
+                        leading: const Icon(Icons.menu_book_outlined),
+                        title: const Text('内置默认（番茄）'),
+                        subtitle: const Text('首页 / 搜索 / 分类 / 榜单 / 详情 / 评论'),
+                        trailing: activePlugin == null && activeLegado == null
+                            ? current
+                            : null,
+                        onTap: () async {
+                          await PluginManager.instance.setActiveSource(null);
+                          await LegadoSourceStore.instance.setActiveSource(
+                            null,
+                          );
+                          if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                        },
+                      ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
                         child: Text('插件书源（WASM）', style: heading),
@@ -288,7 +220,7 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                             ),
                             title: Text(plugin.name),
                             subtitle: Text(
-                              '${plugin.id == PluginManager.defaultOfficialPluginId ? '默认官方' : (plugin.isOfficial ? '官方签名' : '第三方')} · v${plugin.version}\n'
+                              '${plugin.publisherTrustLabel} · v${plugin.version}\n'
                               '${plugin.capabilityLabels.isEmpty ? '未声明能力' : plugin.capabilityLabels.join('、')}',
                             ),
                             trailing:
@@ -297,11 +229,11 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                                 ? current
                                 : null,
                             onTap: () async {
-                              await LegadoSourceStore.instance.setActiveSource(
-                                null,
-                              );
                               await PluginManager.instance.setActiveSource(
                                 plugin.id,
+                              );
+                              await LegadoSourceStore.instance.setActiveSource(
+                                null,
                               );
                               if (sheetCtx.mounted) Navigator.pop(sheetCtx);
                             },
@@ -310,7 +242,7 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 10),
                           child: Text(
-                            '暂无已启用的 WASM 书源插件，可前往「插件管理」恢复默认官方插件或手动导入 ZIP。',
+                            '暂无已启用的插件，可前往「插件管理」导入 ZIP。',
                             style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),
@@ -365,11 +297,11 @@ Future<void> showBookSourceSwitcherSheet(BuildContext context) async {
                                 ? current
                                 : null,
                             onTap: () async {
-                              await PluginManager.instance.setActiveSource(
-                                null,
-                              );
                               await LegadoSourceStore.instance.setActiveSource(
                                 src.bookSourceUrl,
+                              );
+                              await PluginManager.instance.setActiveSource(
+                                null,
                               );
                               if (sheetCtx.mounted) Navigator.pop(sheetCtx);
                             },

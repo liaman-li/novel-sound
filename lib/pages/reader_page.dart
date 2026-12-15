@@ -547,6 +547,10 @@ class _ReaderPageState extends State<ReaderPage>
       _dismissReaderNotice();
     }
     final current = ModalRoute.isCurrentOf(context) ?? true;
+    _device.updateOrientationRoute(context, (settings) {
+      if (settings != null) setState(() => _menuSettings = settings);
+      _syncOrientation();
+    });
     if (_routeCurrent != current) {
       _routeCurrent = current;
       if (!current) {
@@ -720,6 +724,7 @@ class _ReaderPageState extends State<ReaderPage>
       unawaited(_device.suspend());
     } else if (resumed && !_deviceActive) {
       _deviceActive = true;
+      _syncOrientation();
       // Actual backgrounding may restore Android's bars. Reacquire once;
       // temporary system-window focus loss must not resend immersive mode.
       _syncSystemBars(force: true);

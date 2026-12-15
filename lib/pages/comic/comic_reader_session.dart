@@ -14,6 +14,10 @@ extension _ComicReaderSession on _ComicReaderPageState {
       _comicMode =
           ComicReadingMode.parse(preferences.get(_comicModeKey)) ??
           ComicReadingMode.inherit;
+      if (ReaderDevice.supportsOrientation) {
+        _menuSettings = ReaderMenuSettings.fromPreferences(preferences);
+        if (mounted) _syncOrientation();
+      }
     } catch (_) {
       // 偏好设置不可读时仍可使用条漫模式。
     }

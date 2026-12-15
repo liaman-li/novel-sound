@@ -263,11 +263,9 @@ extension _ReaderPagePreferences on _ReaderPageState {
     _syncEinkRefreshMode();
     await _loadFont(preferences.fontPath);
     await _loadTitleFont(preferences.style.text('titleFont'));
-    _changeMenuSettings(_menuSettings);
-    if (mounted && _deviceActive) {
-      _syncSystemBars();
-      unawaited(_refreshDevice());
-    }
+    if (!mounted) return;
+    _applyDeviceSettings();
+    if (_deviceActive) unawaited(_refreshDevice());
   }
 
   Future<void> _refreshDevice() async {
@@ -645,6 +643,11 @@ extension _ReaderPagePreferences on _ReaderPageState {
         systemBrightness: _deviceStatus.systemBrightness,
         onBrightness: _changeBrightness,
         onBrightnessEnd: () => unawaited(_savePreferences()),
+        autoRotate: _menuSettings.autoRotate,
+        onAutoRotateChanged: ReaderDevice.supportsOrientation
+            ? (enabled) =>
+                  _changeMenuSettings(_menuSettings.withAutoRotate(enabled))
+            : null,
         onFollowSystem: _followSystemBrightness,
         autoTurnActive: _autoRead.isActive,
         onRoute: _trackAutoReadPanelRoute,

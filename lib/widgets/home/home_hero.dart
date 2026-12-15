@@ -35,10 +35,13 @@ class HomeHero extends StatefulWidget {
   /// 左端与网格、分区头同一条 16dp 竖线。
   static const double maxToolbarWidth = 1120;
 
-  static const String searchHint = '搜书名或作者';
+  static const String searchHint = '请输入书名或作者名';
 
   /// 官方 `@string/gl`。
   static const String categoryLabel = '分类';
+
+  /// 左上角入口（如书源切换胶囊）。null 时不占位。
+  final Widget? leading;
 
   final VoidCallback onSearch;
 
@@ -51,6 +54,7 @@ class HomeHero extends StatefulWidget {
 
   const HomeHero({
     super.key,
+    this.leading,
     required this.onSearch,
     this.onCategory,
     this.cueLoader,
@@ -126,43 +130,58 @@ class _HomeHeroState extends State<HomeHero> {
         alignment: Alignment.centerLeft,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: HomeHero.maxToolbarWidth),
-          child: Row(
-            children: [
-              Expanded(
-                child: HomePressable(
-                  key: const Key('home_search_button'),
-                  onTap: widget.onSearch,
-                  borderRadius: BorderRadius.circular(barRadius),
-                  semanticLabel: HomeHero.searchHint,
-                  child: Container(
-                    height: barHeight,
-                    padding: const EdgeInsets.only(left: 16, right: 14),
-                    decoration: BoxDecoration(
-                      color: palette.searchBar,
-                      borderRadius: BorderRadius.circular(barRadius),
-                      border: barBorder,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final maxLeadingWidth = (constraints.maxWidth - 200).clamp(
+                68.0,
+                148.0,
+              );
+              return Row(
+                children: [
+                  if (widget.leading != null) ...[
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxLeadingWidth),
+                      child: widget.leading!,
                     ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          LucideIcons.search,
-                          size: minimal ? 18 : 15,
-                          color: palette.muted,
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: HomePressable(
+                      key: const Key('home_search_button'),
+                      onTap: widget.onSearch,
+                      borderRadius: BorderRadius.circular(barRadius),
+                      semanticLabel: HomeHero.searchHint,
+                      child: Container(
+                        height: barHeight,
+                        padding: const EdgeInsets.only(left: 16, right: 14),
+                        decoration: BoxDecoration(
+                          color: palette.searchBar,
+                          borderRadius: BorderRadius.circular(barRadius),
+                          border: barBorder,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(child: _cueText(palette, animate)),
-                      ],
+                        child: Row(
+                          children: [
+                            Icon(
+                              LucideIcons.search,
+                              size: minimal ? 18 : 15,
+                              color: palette.muted,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(child: _cueText(palette, animate)),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (widget.onCategory != null) ...[
-                _categoryPill(palette, barHeight, barRadius, barBorder),
-                const SizedBox(width: 8),
-              ],
-              const HomeThemeButton(),
-            ],
+                  if (widget.onCategory != null) ...[
+                    const SizedBox(width: 8),
+                    _categoryPill(palette, barHeight, barRadius, barBorder),
+                  ],
+                  const SizedBox(width: 8),
+                  const HomeThemeButton(),
+                ],
+              );
+            },
           ),
         ),
       ),

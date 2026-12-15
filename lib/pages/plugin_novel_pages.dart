@@ -1,35 +1,44 @@
+import 'dart:async';
+
+import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../models/book_comment.dart';
+import '../models/book_detail.dart';
 import '../models/media_item.dart';
+import '../models/search_discovery.dart';
 import '../services/library_store.dart';
 import '../services/plugin_manager.dart';
 import '../services/plugin_media_router.dart';
+import '../services/reader_history.dart';
+import '../services/search_history_store.dart';
 import '../services/shelf_store.dart';
 import '../widgets/book_source_error.dart';
+import '../widgets/book_source_switcher.dart';
+import '../widgets/detail/classic_detail_directory_section.dart';
+import '../widgets/detail/classic_detail_read_bar.dart';
+import '../widgets/detail/detail_description.dart';
+import '../widgets/detail/detail_directory_sheet.dart';
+import '../widgets/detail/detail_hero.dart';
+import '../widgets/detail/detail_id_row.dart';
+import '../widgets/detail/detail_reviews.dart';
+import '../widgets/detail/detail_states.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
+import '../widgets/search/classic_search_discovery.dart';
+import '../widgets/search/classic_search_result_row.dart';
+import '../widgets/theme_backdrop.dart';
+import 'ai_reading/settings/ai_book_settings_page.dart';
+import 'legado_book_pages.dart';
 import 'plugin_source_pages.dart';
 import 'reader_page.dart';
 
-String _formatWordCount(int words) {
-  if (words <= 0) return '';
-  if (words >= 10000) {
-    return '${(words / 10000).toStringAsFixed(1)}万字';
-  }
-  return '$words字';
-}
-
-String _statusLabel(String raw) {
-  final s = raw.trim().toLowerCase();
-  if (s == 'completed' || s == '完结' || s == '已完结') return '已完结';
-  if (s == 'ongoing' || s == '连载' || s == '连载中') return '连载中';
-  return '';
-}
-
-/// Search page for an active WASM book source plugin, reusing native
-/// [StoryCover] horizontal book cards with graceful degradation when a
-/// third-party plugin omits optional fields.
+/// Search page for an active WASM book source plugin, aligned with the
+/// v1.0.207 classic SearchPage visual layout (40dp capsule search bar inside
+/// AppBar, search history discovery, flat editorial result rows + grid toggle)
+/// while preserving auto-focus, multi-source aggregated search entry, source
+/// switching, and user-facing error retry.
 class PluginNovelSearchPage extends StatefulWidget {
   const PluginNovelSearchPage({
     super.key,
@@ -55,7 +64,10 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
     text: widget.initialQuery,
   );
   List<PluginDiscoverItem> _results = const [];
+  List<String> _history = const [];
+  bool _historyLoading = true;
   bool _loading = false;
+  bool _listView = true;
   Object? _error;
   String? _query;
   int _searchRevision = 0;
@@ -74,6 +86,7 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
   @override
   void initState() {
     super.initState();
+    unawaited(_loadHistory());
     if (widget.initialQuery.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _doSearch();
@@ -81,10 +94,34 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
     }
   }
 
+  Future<void> _loadHistory() async {
+    try {
+      final loaded = await SearchHistoryStore.instance.load();
+      if (!mounted) return;
+      setState(() {
+        _history = loaded;
+        _historyLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _historyLoading = false);
+    }
+  }
+
   @override
   void dispose() {
     _ctrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _searchText(String raw) async {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return;
+    _ctrl.value = TextEditingValue(
+      text: trimmed,
+      selection: TextSelection.collapsed(offset: trimmed.length),
+    );
+    await _doSearch();
   }
 
   Future<void> _doSearch() async {
@@ -97,6 +134,12 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
       _error = null;
       _query = query;
     });
+    unawaited(() async {
+      try {
+        final next = await SearchHistoryStore.instance.add(query);
+        if (mounted) setState(() => _history = next);
+      } catch (_) {}
+    }());
     try {
       final items = widget.searchLoader != null
           ? await widget.searchLoader!(widget.plugin, query)
@@ -115,46 +158,222 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
     }
   }
 
+  Future<void> _clearHistory() async {
+    try {
+      await SearchHistoryStore.instance.clear();
+      if (mounted) setState(() => _history = const []);
+    } catch (_) {}
+  }
+
+  Future<void> _removeHistory(String q) async {
+    try {
+      final next = await SearchHistoryStore.instance.remove(q);
+      if (mounted) setState(() => _history = next);
+    } catch (_) {}
+  }
+
+  void _openAggregatedSearch() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LegadoSearchPage(initialQuery: _ctrl.text.trim()),
+      ),
+    );
+  }
+
+  void _openDetail(PluginDiscoverItem item) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PluginNovelDetailPage(
+          plugin: widget.plugin,
+          bookId: item.bookId,
+          initialTitle: item.title,
+          initialItem: item,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchField(HomePalette palette) => Container(
+    constraints: const BoxConstraints(minHeight: 40),
+    margin: const EdgeInsets.only(right: homeGutter),
+    decoration: BoxDecoration(
+      color: palette.searchBar,
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: TextField(
+      key: const Key('search-input'),
+      controller: _ctrl,
+      autofocus: widget.initialQuery.trim().isEmpty,
+      onChanged: _onQueryChanged,
+      textInputAction: TextInputAction.search,
+      onSubmitted: (_) => _doSearch(),
+      style: TextStyle(fontSize: 14, color: palette.ink),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: '搜索书名或作者',
+        hintStyle: TextStyle(fontSize: 13.5, color: palette.muted),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 10,
+        ),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        suffixIconConstraints: const BoxConstraints(minWidth: 48),
+        suffixIcon: ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _ctrl,
+          builder: (context, value, _) {
+            final hasText = value.text.trim().isNotEmpty;
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (value.text.isNotEmpty)
+                  IconButton(
+                    tooltip: '清空',
+                    onPressed: () {
+                      _ctrl.clear();
+                      _onQueryChanged('');
+                    },
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 36,
+                      height: 36,
+                    ),
+                    icon: Icon(LucideIcons.x, size: 16, color: palette.muted),
+                  ),
+                TextButton(
+                  key: const Key('search-submit'),
+                  onPressed: _loading || !hasText ? null : _doSearch,
+                  style: TextButton.styleFrom(
+                    foregroundColor: palette.accentText,
+                    disabledForegroundColor: palette.muted.withValues(
+                      alpha: 0.45,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(48, 40),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    '搜索',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final palette = HomePalette.of(context);
     return Scaffold(
       backgroundColor: palette.canvas,
-      appBar: AppBar(title: Text('${widget.plugin.name} · 搜索')),
+      appBar: AppBar(
+        backgroundColor: palette.canvas,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        elevation: 0,
+        toolbarHeight: 56,
+        leadingWidth: 48,
+        leading: IconButton(
+          tooltip: '返回',
+          onPressed: () => Navigator.maybePop(context),
+          icon: Icon(LucideIcons.chevron_left, size: 22, color: palette.ink),
+        ),
+        titleSpacing: 0,
+        title: _buildSearchField(palette),
+      ),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(homeGutter, 12, homeGutter, 8),
+            padding: const EdgeInsets.fromLTRB(homeGutter, 2, homeGutter, 6),
             child: Row(
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: _ctrl,
-                    autofocus: widget.initialQuery.trim().isEmpty,
-                    onChanged: _onQueryChanged,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => _doSearch(),
-                    decoration: InputDecoration(
-                      hintText: '书名或作者',
-                      prefixIcon: const Icon(Icons.search, size: 20),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      isDense: true,
+                HomePressable(
+                  onTap: () => showBookSourceSwitcherSheet(context),
+                  borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.soft,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          widget.plugin.name,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: palette.ink,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(
+                          LucideIcons.chevron_down,
+                          size: 13,
+                          color: palette.muted,
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: _ctrl,
-                  builder: (context, value, child) => FilledButton(
-                    onPressed: _loading || value.text.trim().isEmpty
-                        ? null
-                        : _doSearch,
-                    child: child,
+                const Spacer(),
+                HomePressable(
+                  key: const Key('plugin_search_aggregated_entry'),
+                  onTap: _openAggregatedSearch,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          LucideIcons.layers,
+                          size: 14,
+                          color: palette.accentText,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '多源聚合',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: palette.accentText,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: const Text('搜索'),
                 ),
+                if (_results.isNotEmpty)
+                  IconButton(
+                    tooltip: _listView ? '切换网格' : '切换列表',
+                    onPressed: () => setState(() => _listView = !_listView),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 34,
+                      height: 34,
+                    ),
+                    icon: Icon(
+                      _listView ? LucideIcons.layout_grid : LucideIcons.list,
+                      size: 17,
+                      color: palette.muted,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -167,156 +386,84 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
                     error: _error!,
                     onRetry: _doSearch,
                   )
+                : _query == null
+                ? (_history.isNotEmpty
+                      ? ClassicSearchDiscoveryView(
+                          hot: HotSearch.empty,
+                          history: _history,
+                          historyLoading: _historyLoading,
+                          filter: _ctrl.text.trim().toLowerCase(),
+                          onSearch: (q) => unawaited(_searchText(q)),
+                          onClearHistory: () => unawaited(_clearHistory()),
+                          onRemoveHistory: (q) => unawaited(_removeHistory(q)),
+                        )
+                      : Center(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(homeGutter),
+                            child: Text(
+                              '在「${widget.plugin.name}」中找书',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: palette.muted),
+                            ),
+                          ),
+                        ))
                 : _results.isEmpty
                 ? Center(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.all(homeGutter),
                       child: Text(
-                        _query == null
-                            ? '在「${widget.plugin.name}」中找书'
-                            : '未找到「$_query」\n试试更短的书名或作者名',
+                        '未找到「$_query」\n试试更短的书名或作者名',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: palette.muted),
                       ),
                     ),
                   )
-                : ListView.separated(
+                : _listView
+                ? ListView.builder(
                     padding: const EdgeInsets.fromLTRB(
                       homeGutter,
-                      8,
+                      0,
                       homeGutter,
                       24,
                     ),
                     itemCount: _results.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (ctx, i) {
+                    itemBuilder: (_, i) {
                       final item = _results[i];
                       final media = item.toMediaItem(source: widget.plugin.id);
-                      final words = _formatWordCount(item.wordCount);
-                      final st = _statusLabel(item.status);
-                      return Material(
-                        color: palette.surface,
-                        borderRadius: BorderRadius.circular(12),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () {
-                            Navigator.of(ctx).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => PluginNovelDetailPage(
-                                  plugin: widget.plugin,
-                                  bookId: item.bookId,
-                                  initialTitle: item.title,
-                                  initialItem: item,
-                                ),
-                              ),
-                            );
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: palette.line),
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: SizedBox(
-                                    width: 72,
-                                    height: 98,
-                                    child: StoryCover(
-                                      item: media,
-                                      cacheWidth: 216,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        item.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 15.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: palette.ink,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        [
-                                          if (item.author.isNotEmpty)
-                                            item.author,
-                                          if (item.category.isNotEmpty)
-                                            item.category,
-                                          if (st.isNotEmpty) st,
-                                          if (words.isNotEmpty) words,
-                                          if (item.hot.isNotEmpty) item.hot,
-                                        ].join(' · '),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: palette.muted,
-                                        ),
-                                      ),
-                                      if (item.intro.isNotEmpty) ...[
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          item.intro,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            height: 1.35,
-                                            color: palette.muted,
-                                          ),
-                                        ),
-                                      ],
-                                      if (item.tags.isNotEmpty) ...[
-                                        const SizedBox(height: 6),
-                                        Wrap(
-                                          spacing: 6,
-                                          runSpacing: 4,
-                                          children: [
-                                            for (final tag in item.tags.take(3))
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 2,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: palette.canvas,
-                                                  borderRadius:
-                                                      BorderRadius.circular(6),
-                                                  border: Border.all(
-                                                    color: palette.line,
-                                                  ),
-                                                ),
-                                                child: Text(
-                                                  tag,
-                                                  style: TextStyle(
-                                                    fontSize: 10.5,
-                                                    color: palette.muted,
-                                                  ),
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                      return ClassicSearchResultRow(
+                        key: ValueKey(('plugin-search-row', item.bookId)),
+                        item: media,
+                        onTap: () => _openDetail(item),
+                      );
+                    },
+                  )
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = (constraints.maxWidth - homeGutter * 2)
+                          .clamp(200.0, double.infinity);
+                      return GridView.builder(
+                        padding: const EdgeInsets.fromLTRB(
+                          homeGutter,
+                          8,
+                          homeGutter,
+                          24,
                         ),
+                        gridDelegate: homeShelfDelegate(context, width),
+                        itemCount: _results.length,
+                        itemBuilder: (_, i) {
+                          final item = _results[i];
+                          final media = item.toMediaItem(
+                            source: widget.plugin.id,
+                          );
+                          return HomeMediaCard(
+                            key: ValueKey(('plugin-search-grid', item.bookId)),
+                            item: media,
+                            coverWidth: homeShelfCardWidth(context, width),
+                            showLength: true,
+                            titleSize: 15,
+                            onTap: () => _openDetail(item),
+                          );
+                        },
                       );
                     },
                   ),
@@ -327,10 +474,12 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
   }
 }
 
-/// Plugin detail page visually aligned with the built-in DetailPage:
-/// cover artwork hero, status/category/wordCount/heat badges, expandable
-/// synopsis, primary action bar, chapter directory with sort toggle, and
-/// capability-driven comments sheet.
+/// Plugin detail page aligned with the v1.0.207 classic DetailPage layout:
+/// flat Material AppBar with AI + capsule shelf pill, flat DetailHero masthead,
+/// collapsible DetailDescription, ClassicDetailDirectorySection preview with
+/// searchable directory sheet, flat DetailReviews preview + comments sheet,
+/// DetailIdRow, and fixed bottom ClassicDetailReadBar — while preserving all
+/// plugin-source metadata, capability degradation, and error retry flows.
 class PluginNovelDetailPage extends StatefulWidget {
   const PluginNovelDetailPage({
     super.key,
@@ -341,6 +490,7 @@ class PluginNovelDetailPage extends StatefulWidget {
     this.channelId = 'novel',
     this.detailLoader,
     this.chaptersLoader,
+    this.commentsLoader,
   });
 
   final InstalledPlugin plugin;
@@ -358,18 +508,26 @@ class PluginNovelDetailPage extends StatefulWidget {
     String bookId,
   )?
   chaptersLoader;
+  final Future<List<PluginCommentItem>> Function(
+    InstalledPlugin plugin,
+    String bookId,
+  )?
+  commentsLoader;
 
   @override
   State<PluginNovelDetailPage> createState() => _PluginNovelDetailPageState();
 }
 
 class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
+  static const int _previewChapterCount = 3;
+
   PluginBookDetail? _detail;
   List<PluginChapterItem> _chapters = const [];
+  List<PluginCommentItem> _comments = const [];
   bool _loading = true;
   bool _inShelf = false;
   bool _expandIntro = false;
-  bool _reverseOrder = false;
+  int? _resumeIndex;
   Object? _error;
 
   String get _scopedBookId =>
@@ -377,11 +535,32 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
 
   String get _kind => pluginChannelToKind(widget.channelId);
 
+  String get _pageTitle => switch (_kind) {
+    'audio' => '听书详情',
+    'video' => '短剧详情',
+    'manju' => '漫剧详情',
+    'manga' => '漫画详情',
+    _ => '小说详情',
+  };
+
+  String get _chapterUnit => switch (_kind) {
+    'video' || 'manju' => '集',
+    'manga' => '话',
+    _ => '章',
+  };
+
   String get _coverUrl {
     final fromDetail = _detail?.coverUrl.trim() ?? '';
     if (fromDetail.isNotEmpty) return fromDetail;
     return widget.initialItem?.coverUrl.trim() ?? '';
   }
+
+  List<Chapter> get _readerChapters => _chapters
+      .map(
+        (c) =>
+            Chapter(itemId: c.chapterId, title: c.title, volumeName: c.volume),
+      )
+      .toList(growable: false);
 
   MediaItem _buildShelfItem() {
     final d = _detail;
@@ -404,6 +583,56 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
     );
   }
 
+  int _creationStatusOf(String raw) {
+    final s = raw.trim().toLowerCase();
+    if (s == 'completed' || s == '完结' || s == '已完结') return 0;
+    if (s == 'ongoing' || s == '连载' || s == '连载中') return 1;
+    if (s == 'stopped' || s == '停更') return 4;
+    return -1;
+  }
+
+  BookDetail _buildBookDetail({
+    required String title,
+    required String author,
+    required String category,
+    required String intro,
+    required String rawStatus,
+    required int wordCount,
+    required String rawScore,
+    required List<String> tags,
+    required String latestChapter,
+  }) {
+    final trimmedScore = rawScore.trim();
+    final numericScore = trimmedScore.endsWith('分')
+        ? trimmedScore.substring(0, trimmedScore.length - 1).trim()
+        : trimmedScore;
+    final parsedScore = double.tryParse(numericScore);
+    final score = (parsedScore != null && parsedScore > 0 && parsedScore <= 10)
+        ? numericScore
+        : '';
+    final subInfo = score.isEmpty ? trimmedScore : '';
+    final mergedTags = <String>[
+      ...tags.where((t) => t.trim().isNotEmpty),
+      if (!tags.contains(widget.plugin.name)) widget.plugin.name,
+    ];
+    return BookDetail(
+      bookId: widget.bookId,
+      title: title,
+      author: BookAuthor(name: author),
+      abstract: intro,
+      cover: _coverUrl,
+      category: category,
+      creationStatus: _creationStatusOf(rawStatus),
+      wordNumber: wordCount,
+      serialCount: _chapters.length,
+      score: score,
+      subInfo: subInfo,
+      tags: mergedTags,
+      lastChapterTitle: latestChapter,
+      source: widget.plugin.name,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -413,6 +642,53 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
       source: widget.plugin.id,
     );
     _load();
+  }
+
+  Future<void> _loadResume(List<PluginChapterItem> chapters) async {
+    if (_kind != 'book' || chapters.isEmpty) return;
+    try {
+      final saved = await ReaderHistory(
+        LibraryStore.instance,
+      ).load(_scopedBookId);
+      if (!mounted || saved == null) return;
+      final savedId = saved['chapterId']?.toString();
+      var idx = -1;
+      if (savedId != null && savedId.isNotEmpty) {
+        idx = chapters.indexWhere((c) => c.chapterId == savedId);
+      }
+      if (idx < 0 && saved['chapterIndex'] is int) {
+        final raw = saved['chapterIndex'] as int;
+        if (raw >= 0 && raw < chapters.length) idx = raw;
+      }
+      if (idx >= 0) {
+        setState(() => _resumeIndex = idx);
+      }
+    } catch (_) {
+      // Optional history must not block detail page rendering.
+    }
+  }
+
+  Future<void> _loadComments() async {
+    if (!widget.plugin.supportsBookReviews) return;
+    // Skip live WASM comment fetch when test seams replace detail/chapters
+    // without also providing a commentsLoader.
+    if (widget.commentsLoader == null &&
+        (widget.detailLoader != null || widget.chaptersLoader != null)) {
+      return;
+    }
+    try {
+      final list = widget.commentsLoader != null
+          ? await widget.commentsLoader!(widget.plugin, widget.bookId)
+          : await PluginManager.instance.bookComments(
+              widget.plugin,
+              widget.bookId,
+              limit: 20,
+            );
+      if (!mounted) return;
+      setState(() => _comments = list);
+    } catch (_) {
+      // Comments are optional preview content; the sheet has its own retry.
+    }
   }
 
   Future<void> _load() async {
@@ -438,6 +714,8 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
         _chapters = ch;
         _loading = false;
       });
+      unawaited(_loadResume(ch));
+      unawaited(_loadComments());
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -456,30 +734,20 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
     ).showSnackBar(SnackBar(content: Text(added ? '已加入书架' : '已移出书架')));
   }
 
-  void _openInMainReader(int index) {
+  Future<void> _openInMainReader(int index) async {
     if (!widget.plugin.supportsContent) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('「${widget.plugin.name}」不提供正文，请切换书源后再找这本书')),
       );
       return;
     }
-    final readerChapters = _chapters
-        .map(
-          (c) => Chapter(
-            itemId: c.chapterId,
-            title: c.title,
-            volumeName: c.volume,
-          ),
-        )
-        .toList(growable: false);
-
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ReaderPage(
           bookId: _scopedBookId,
           title: _detail?.title ?? widget.initialTitle,
           cover: _coverUrl,
-          chapters: readerChapters,
+          chapters: _readerChapters,
           startIndex: index,
           localOnly: true,
           canRefreshChapter: true,
@@ -495,14 +763,109 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
         ),
       ),
     );
+    if (mounted) unawaited(_loadResume(_chapters));
   }
 
-  String get _primaryActionLabel => switch (_kind) {
-    'audio' => '立即听书',
-    'video' || 'manju' => '立即观看',
-    'manga' => '开始看漫',
-    _ => '开始阅读',
-  };
+  Future<void> _openDirectory() async {
+    final chapters = _readerChapters;
+    if (chapters.isEmpty) return;
+    final picked = await showDetailDirectory(
+      context,
+      chapters: chapters,
+      chapterUnit: _chapterUnit,
+      currentIndex: _resumeIndex,
+    );
+    if (picked == null || !mounted) return;
+    final idx = chapters.indexWhere((c) => c.itemId == picked.itemId);
+    if (idx >= 0) {
+      unawaited(_openChapterAt(idx));
+    }
+  }
+
+  Future<void> _openChapterAt(int index) async {
+    if (_kind == 'book') {
+      await _openInMainReader(index);
+      return;
+    }
+    final d = _detail;
+    final init = widget.initialItem;
+    await openPluginMediaCard(
+      context,
+      plugin: widget.plugin,
+      item:
+          init ??
+          PluginDiscoverItem(
+            bookId: widget.bookId,
+            title: (d != null && d.title.isNotEmpty)
+                ? d.title
+                : widget.initialTitle,
+            author: d?.author ?? '',
+            category: d?.category ?? '',
+            intro: d?.intro ?? '',
+            latestChapter: d?.latestChapter ?? '',
+            status: d?.status ?? '',
+            tags: d?.tags ?? const [],
+            coverUrl: _coverUrl,
+            hot: d?.score ?? '',
+            wordCount: d?.wordCount ?? 0,
+          ),
+      channelId: widget.channelId,
+    );
+  }
+
+  void _openCommentsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: SingleChildScrollView(
+          child: PluginBookCommentsSection(
+            plugin: widget.plugin,
+            bookId: widget.bookId,
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Chapter> _previewChapters(List<Chapter> chapters) {
+    if (chapters.isEmpty) return const [];
+    final resume = _resumeIndex;
+    if (resume == null) {
+      return chapters.take(_previewChapterCount).toList(growable: false);
+    }
+    final last = chapters.length - 1;
+    final start = (resume.clamp(0, last) - 1).clamp(
+      0,
+      (chapters.length - _previewChapterCount).clamp(0, last),
+    );
+    final end = (start + _previewChapterCount).clamp(0, chapters.length);
+    return chapters.sublist(start, end);
+  }
+
+  int? _previewCurrentIndex(List<Chapter> preview, List<Chapter> all) {
+    final current = _resumeIndex;
+    if (current == null || all.isEmpty) return null;
+    final id = all[current.clamp(0, all.length - 1)].itemId;
+    final index = preview.indexWhere((c) => c.itemId == id);
+    return index < 0 ? null : index;
+  }
+
+  String get _primaryActionLabel {
+    if (_kind == 'book' &&
+        _resumeIndex != null &&
+        _resumeIndex! >= 0 &&
+        _resumeIndex! < _chapters.length) {
+      return '继续阅读 · 第${_resumeIndex! + 1}章';
+    }
+    return switch (_kind) {
+      'audio' => '立即听书',
+      'video' || 'manju' => '立即观看',
+      'manga' => '开始看漫',
+      _ => '开始阅读',
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -521,348 +884,309 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
     final intro = (d != null && d.intro.isNotEmpty)
         ? d.intro
         : (init?.intro ?? '');
-    final status = _statusLabel(d?.status ?? init?.status ?? '');
-    final words = _formatWordCount(d?.wordCount ?? init?.wordCount ?? 0);
+    final rawStatus = (d != null && d.status.isNotEmpty)
+        ? d.status
+        : (init?.status ?? '');
+    final wordCount = d?.wordCount ?? init?.wordCount ?? 0;
     final score = (d != null && d.score.isNotEmpty)
         ? d.score
         : (init?.hot ?? '');
     final tags = (d != null && d.tags.isNotEmpty)
         ? d.tags
         : (init?.tags ?? const <String>[]);
+    final latestChapter = (d != null && d.latestChapter.isNotEmpty)
+        ? d.latestChapter
+        : (init?.latestChapter ?? '');
     final media = _buildShelfItem();
-
-    final displayChapters = _reverseOrder
-        ? _chapters.reversed.toList(growable: false)
-        : _chapters;
+    final bookDetail = _buildBookDetail(
+      title: title,
+      author: author,
+      category: category,
+      intro: intro,
+      rawStatus: rawStatus,
+      wordCount: wordCount,
+      rawScore: score,
+      tags: tags,
+      latestChapter: latestChapter,
+    );
+    final chapters = _readerChapters;
+    final preview = _previewChapters(chapters);
+    final statusText = bookDetail.statusLabel;
+    final directoryStatus = chapters.isEmpty
+        ? ''
+        : '${statusText.isEmpty ? '' : '$statusText '}共${chapters.length}$_chapterUnit';
+    final commentPage = BookCommentPage(
+      totalCount: _comments.length,
+      comments: _comments
+          .map(
+            (c) => BookComment(
+              id: c.commentId,
+              text: c.content,
+              diggCount: c.likes,
+              userName: c.author,
+              dateSuffixText: c.createdAt,
+            ),
+          )
+          .toList(growable: false),
+    );
 
     return Scaffold(
+      key: const Key('detail_classic_page'),
       backgroundColor: palette.canvas,
-      appBar: AppBar(title: Text(title)),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null && _detail == null && init == null
-          ? BookSourceError(title: '未能打开作品详情', error: _error!, onRetry: _load)
-          : CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(homeGutter),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Hero book card matching built-in DetailPage visual language
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: palette.surface,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: palette.line),
+      appBar: AppBar(
+        backgroundColor: palette.canvas,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        elevation: 0,
+        toolbarHeight: 52,
+        leadingWidth: 56,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 10),
+          child: Center(
+            child: IconButton(
+              key: const Key('detail_classic_back'),
+              tooltip: '返回',
+              onPressed: () => Navigator.maybePop(context),
+              style: IconButton.styleFrom(
+                foregroundColor: palette.ink,
+                fixedSize: const Size(36, 36),
+                minimumSize: const Size(36, 36),
+                padding: EdgeInsets.zero,
+              ),
+              icon: const Icon(LucideIcons.chevron_left, size: 20),
+            ),
+          ),
+        ),
+        titleSpacing: 0,
+        title: Text(
+          _pageTitle,
+          key: const Key('detail_page_title'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: palette.ink,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        actions: [
+          if (_kind == 'book' && chapters.isNotEmpty)
+            IconButton(
+              key: const Key('detail_action_ai'),
+              tooltip: '本书 AI 阅读优化',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => AiBookSettingsPage(
+                    bookId: _scopedBookId,
+                    title: title,
+                    chapters: chapters,
+                  ),
+                ),
+              ),
+              icon: const Icon(LucideIcons.sparkles, size: 20),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: Center(
+              child: ValueListenableBuilder<int>(
+                valueListenable: ShelfStore.instance.listenable,
+                builder: (context, _, _) {
+                  final liveInShelf =
+                      _inShelf ||
+                      ShelfStore.instance.contains(
+                        _kind,
+                        widget.bookId,
+                        source: widget.plugin.id,
+                      );
+                  return DetailShelfPill(
+                    inShelf: liveInShelf,
+                    enabled: !_loading,
+                    onTap: _toggleShelf,
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: ThemeBackdrop(
+        child: ThemeContainerSurface(
+          slot: 'detail',
+          surfaceColor: palette.canvas,
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null && _detail == null && init == null
+              ? BookSourceError(
+                  title: '未能打开作品详情',
+                  error: _error!,
+                  onRetry: _load,
+                )
+              : Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 840),
+                    child: DefaultTextStyle.merge(
+                      style: const TextStyle(letterSpacing: 0),
+                      child: RefreshIndicator(
+                        onRefresh: _load,
+                        color: palette.eink
+                            ? palette.ink
+                            : HomePalette.accentOf(context),
+                        backgroundColor: palette.surface,
+                        child: CustomScrollView(
+                          key: const Key('detail_scroll'),
+                          physics: const BouncingScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
                           ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                width: 96,
-                                height: 132,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(10),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.12,
-                                      ),
-                                      blurRadius: 10,
-                                      offset: const Offset(0, 4),
-                                    ),
-                                  ],
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: StoryCover(
-                                    item: media,
-                                    cacheWidth: 288,
+                          slivers: [
+                            SliverToBoxAdapter(
+                              child: DetailHero(
+                                item: media,
+                                detail: bookDetail,
+                                lastChapterTitle: latestChapter,
+                                tagsBelowCover:
+                                    MediaQuery.sizeOf(context).width < 600,
+                              ),
+                            ),
+                            if (_error != null)
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    homeGutter,
+                                    12,
+                                    homeGutter,
+                                    0,
+                                  ),
+                                  child: BookSourceError(
+                                    title: '未能加载完整详情和目录',
+                                    error: _error!,
+                                    onRetry: _load,
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      title,
-                                      style: TextStyle(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w700,
-                                        color: palette.ink,
+                            SliverToBoxAdapter(
+                              child: DetailDescription(
+                                text: intro,
+                                expanded: _expandIntro,
+                                onExpandedChanged: (v) =>
+                                    setState(() => _expandIntro = v),
+                              ),
+                            ),
+                            if (_error == null)
+                              SliverToBoxAdapter(
+                                child: ClassicDetailDirectorySection(
+                                  statusLabel: directoryStatus,
+                                  catalogueComplete: true,
+                                  preview: preview,
+                                  currentIndex: _previewCurrentIndex(
+                                    preview,
+                                    chapters,
+                                  ),
+                                  resumeIndex: _resumeIndex,
+                                  chapterCount: chapters.length,
+                                  emptyMessage: widget.plugin.supportsChapters
+                                      ? '暂无章节目录'
+                                      : '当前书源不提供章节目录',
+                                  onOpenAll: () => unawaited(_openDirectory()),
+                                  onRetry: () => unawaited(_load()),
+                                  onOpenChapter: (chapter) {
+                                    final idx = chapters.indexWhere(
+                                      (c) => c.itemId == chapter.itemId,
+                                    );
+                                    if (idx >= 0) {
+                                      unawaited(_openChapterAt(idx));
+                                    }
+                                  },
+                                ),
+                              ),
+                            SliverToBoxAdapter(
+                              child: commentPage.comments.isNotEmpty
+                                  ? DetailReviews(
+                                      page: commentPage,
+                                      detail: bookDetail,
+                                      bookId: widget.bookId,
+                                      onOpenAll: _openCommentsSheet,
+                                    )
+                                  : Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        homeGutter,
+                                        homeSectionGap,
+                                        homeGutter,
+                                        0,
                                       ),
-                                    ),
-                                    if (author.isNotEmpty) ...[
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        author,
-                                        style: TextStyle(
-                                          fontSize: 13.5,
-                                          color: palette.muted,
-                                        ),
-                                      ),
-                                    ],
-                                    const SizedBox(height: 8),
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 6,
-                                      children: [
-                                        for (final pill in [
-                                          if (category.isNotEmpty) category,
-                                          if (status.isNotEmpty) status,
-                                          if (words.isNotEmpty) words,
-                                          if (score.isNotEmpty) score,
-                                          widget.plugin.name,
-                                        ])
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 3,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: palette.canvas,
-                                              borderRadius:
-                                                  BorderRadius.circular(6),
-                                              border: Border.all(
-                                                color: palette.line,
-                                              ),
-                                            ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
                                             child: Text(
-                                              pill,
+                                              '书评',
                                               style: TextStyle(
-                                                fontSize: 11.5,
-                                                color: palette.muted,
+                                                fontSize: 15,
+                                                height: 1.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: palette.ink,
                                               ),
                                             ),
                                           ),
-                                      ],
-                                    ),
-                                    if (tags.isNotEmpty) ...[
-                                      const SizedBox(height: 6),
-                                      Wrap(
-                                        spacing: 6,
-                                        runSpacing: 4,
-                                        children: [
-                                          for (final tag in tags.take(4))
-                                            Text(
-                                              '#$tag',
-                                              style: TextStyle(
-                                                fontSize: 11.5,
-                                                color: Theme.of(
-                                                  context,
-                                                ).colorScheme.primary,
+                                          HomePressable(
+                                            key: const Key(
+                                              'detail_reviews_more',
+                                            ),
+                                            semanticLabel: '查看书评',
+                                            onTap: _openCommentsSheet,
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 6,
+                                                  ),
+                                              child: Text(
+                                                widget
+                                                        .plugin
+                                                        .supportsBookReviews
+                                                    ? '查看评论 ›'
+                                                    : '书源评论说明 ›',
+                                                style: TextStyle(
+                                                  color: palette.muted,
+                                                  fontSize: 12,
+                                                  height: 1.5,
+                                                ),
                                               ),
                                             ),
+                                          ),
                                         ],
                                       ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        // Primary action bar
-                        if (_error != null)
-                          BookSourceError(
-                            title: '未能加载完整详情和目录',
-                            error: _error!,
-                            onRetry: _load,
-                          ),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 8,
-                          children: [
-                            if (_chapters.isNotEmpty)
-                              FilledButton.icon(
-                                onPressed: () {
-                                  if (_kind == 'book') {
-                                    _openInMainReader(0);
-                                  } else {
-                                    openPluginMediaCard(
-                                      context,
-                                      plugin: widget.plugin,
-                                      item:
-                                          widget.initialItem ??
-                                          PluginDiscoverItem(
-                                            bookId: widget.bookId,
-                                            title: title,
-                                            author: author,
-                                            category: category,
-                                            intro: intro,
-                                            latestChapter:
-                                                d?.latestChapter ?? '',
-                                            status: d?.status ?? '',
-                                            tags: tags,
-                                            coverUrl: _coverUrl,
-                                            hot: score,
-                                            wordCount: d?.wordCount ?? 0,
-                                          ),
-                                      channelId: widget.channelId,
-                                    );
-                                  }
-                                },
-                                icon: Icon(homeKindIcon(_kind), size: 18),
-                                label: Text(_primaryActionLabel),
-                              ),
-                            OutlinedButton.icon(
-                              onPressed: _toggleShelf,
-                              icon: Icon(
-                                _inShelf
-                                    ? Icons.bookmark
-                                    : Icons.bookmark_border,
-                                size: 18,
-                              ),
-                              label: Text(_inShelf ? '移出书架' : '加入书架'),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                showModalBottomSheet<void>(
-                                  context: context,
-                                  showDragHandle: true,
-                                  isScrollControlled: true,
-                                  builder: (_) => SafeArea(
-                                    child: SingleChildScrollView(
-                                      child: PluginBookCommentsSection(
-                                        plugin: widget.plugin,
-                                        bookId: widget.bookId,
-                                      ),
                                     ),
-                                  ),
-                                );
-                              },
-                              icon: const Icon(
-                                Icons.comment_outlined,
-                                size: 18,
+                            ),
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: homeGutter,
+                                ),
+                                child: DetailIdRow(id: widget.bookId),
                               ),
-                              label: const Text('评论'),
+                            ),
+                            const SliverToBoxAdapter(
+                              child: SizedBox(height: 24),
                             ),
                           ],
                         ),
-                        if (intro.isNotEmpty) ...[
-                          const SizedBox(height: 14),
-                          GestureDetector(
-                            onTap: () =>
-                                setState(() => _expandIntro = !_expandIntro),
-                            child: Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: palette.surface,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: palette.line),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '作品简介',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: palette.ink,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    intro,
-                                    maxLines: _expandIntro ? null : 4,
-                                    overflow: _expandIntro
-                                        ? TextOverflow.visible
-                                        : TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 13.5,
-                                      height: 1.5,
-                                      color: palette.muted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 14),
-                        if (_error == null)
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '目录（共 ${_chapters.length} 章）',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: palette.ink,
-                                  ),
-                                ),
-                              ),
-                              if (_chapters.isNotEmpty)
-                                TextButton.icon(
-                                  onPressed: () => setState(
-                                    () => _reverseOrder = !_reverseOrder,
-                                  ),
-                                  icon: const Icon(Icons.swap_vert, size: 17),
-                                  label: Text(_reverseOrder ? '倒序' : '正序'),
-                                ),
-                            ],
-                          ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
-                if (_error == null && _chapters.isEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: homeGutter,
-                        vertical: 20,
-                      ),
-                      child: Text(
-                        widget.plugin.supportsChapters
-                            ? '暂无章节目录'
-                            : '当前书源不提供章节目录',
-                        style: TextStyle(color: palette.muted),
-                      ),
-                    ),
-                  )
-                else
-                  SliverList.separated(
-                    itemCount: displayChapters.length,
-                    separatorBuilder: (_, _) =>
-                        Divider(height: 1, color: palette.line),
-                    itemBuilder: (_, i) {
-                      final ch = displayChapters[i];
-                      final realIndex = _reverseOrder
-                          ? (_chapters.length - 1 - i)
-                          : i;
-                      return ListTile(
-                        dense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: homeGutter,
-                        ),
-                        title: Text(
-                          ch.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: palette.ink, fontSize: 14),
-                        ),
-                        trailing: Icon(
-                          Icons.chevron_right,
-                          size: 18,
-                          color: palette.muted,
-                        ),
-                        onTap: () => _openInMainReader(realIndex),
-                      );
-                    },
-                  ),
-                const SliverToBoxAdapter(child: SizedBox(height: 32)),
-              ],
-            ),
+        ),
+      ),
+      bottomNavigationBar: ClassicDetailReadBar(
+        label: _primaryActionLabel,
+        opening: false,
+        enabled: !_loading && chapters.isNotEmpty,
+        actionsEnabled: false,
+        onRead: () => unawaited(_openChapterAt(_resumeIndex ?? 0)),
+      ),
     );
   }
 }

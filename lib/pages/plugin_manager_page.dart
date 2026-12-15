@@ -40,23 +40,6 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     await _inspectAndConfirmInstall(file.path);
   }
 
-  Future<void> _restoreDefaultPlugins() async {
-    try {
-      final restored = await _manager.restoreDefaultPlugins();
-      if (!mounted) return;
-      setState(() {
-        _statusMessage = restored.isEmpty
-            ? '所有默认官方插件均已安装'
-            : '已恢复 ${restored.length} 个默认官方插件：${restored.map((e) => e.name).join('、')}';
-      });
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('恢复默认插件失败：$e')));
-    }
-  }
-
   Future<void> _inspectAndConfirmInstall(String zipPath) async {
     PluginInspection inspection;
     try {
@@ -287,11 +270,6 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
         title: const Text('书源插件'),
         actions: [
           TextButton.icon(
-            onPressed: _restoreDefaultPlugins,
-            icon: const Icon(Icons.restore),
-            label: const Text('恢复默认'),
-          ),
-          TextButton.icon(
             onPressed: _pickAndImportZip,
             icon: const Icon(Icons.add),
             label: const Text('导入 ZIP'),
@@ -312,23 +290,12 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
             ),
           Expanded(
             child: plugins.isEmpty
-                ? Center(
+                ? const Center(
                     child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Text(
-                            '尚未安装书源插件\n点击「恢复默认官方插件」重新安装内置书源，或点击右上角「导入 ZIP」手动安装或覆盖升级插件包',
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 16),
-                          FilledButton.tonalIcon(
-                            onPressed: _restoreDefaultPlugins,
-                            icon: const Icon(Icons.restore),
-                            label: const Text('恢复默认官方插件'),
-                          ),
-                        ],
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        '尚未安装书源插件\n默认书源无需插件即可使用。如需其他书源，点击右上角「导入 ZIP」。',
+                        textAlign: TextAlign.center,
                       ),
                     ),
                   )
@@ -370,11 +337,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                     const SizedBox(width: 6),
                                   ],
                                   Chip(
-                                    label: Text(
-                                      item.isBuiltIn
-                                          ? '内置官方'
-                                          : item.publisherTrustLabel,
-                                    ),
+                                    label: Text(item.publisherTrustLabel),
                                     visualDensity: VisualDensity.compact,
                                   ),
                                   Switch(
@@ -392,9 +355,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                 Padding(
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text(
-                                    item.isBuiltIn
-                                        ? '检测到插件文件缺失或校验异常，点击「修复恢复」可从内置包重新恢复。'
-                                        : '检测到第三方插件文件缺失或校验异常，请重新「导入 ZIP」覆盖修复或卸载。',
+                                    '检测到插件文件缺失或校验异常，请重新「导入 ZIP」覆盖修复或卸载。',
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: cs.error,
@@ -415,24 +376,6 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.end,
                                 children: [
-                                  if (corrupted && item.isBuiltIn)
-                                    FilledButton.icon(
-                                      onPressed: () async {
-                                        final repaired = await _manager
-                                            .repairPlugin(item.id);
-                                        if (!mounted) return;
-                                        setState(() {
-                                          _statusMessage = repaired != null
-                                              ? '已修复并恢复：${repaired.name} v${repaired.version}'
-                                              : '修复失败，请重试';
-                                        });
-                                      },
-                                      icon: const Icon(
-                                        Icons.build_outlined,
-                                        size: 16,
-                                      ),
-                                      label: const Text('修复恢复'),
-                                    ),
                                   if (!corrupted &&
                                       item.enabled &&
                                       item.supportsDiscover)

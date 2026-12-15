@@ -1619,10 +1619,7 @@ void main() {
                 '完结',
               ],
               selectedIndex: 0,
-              // 卡片行在 2.0× 下会撑破 railHeight 的既有公式（本次改动未
-              // 触碰 _RankCard，溢出 0.4dp 属既有问题），这里留空以隔离
-              // 标签行的对齐断言。
-              books: const [],
+              books: [_book(1)],
               loading: false,
               onSelect: (_) {},
               onOpen: (_) {},
@@ -1802,6 +1799,79 @@ void main() {
       expect(find.text('加载失败，点击重试'), findsOneWidget);
       expect(find.text('已显示全部内容'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'home top bar places default source capsule at top-left matching category pill and drops rank/drama links',
+    (tester) async {
+      for (final size in const [
+        Size(320, 800),
+        Size(390, 844),
+        Size(412, 915),
+      ]) {
+        await tester.binding.setSurfaceSize(size);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              homeProvider.overrideWith(
+                () => HomeNotifier(
+                  homepageLoader:
+                      ({
+                        int tabType = 2,
+                        int offset = 0,
+                        String? sessionId,
+                      }) async => const HomepagePage(
+                        items: [],
+                        nextOffset: null,
+                        sessionId: null,
+                      ),
+                  searchLoader: (query, {int page = 1}) async => const [],
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: ThemeData.light().copyWith(
+                extensions: const [AppStyleTokens.classic()],
+              ),
+              home: const HomePage(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('榜单'), findsNothing);
+        expect(find.text('短剧题材发现'), findsNothing);
+
+        final source = find.byKey(const Key('home_source_switcher_button'));
+        final search = find.byKey(const Key('home_search_button'));
+        final category = find.byKey(const Key('home_category_button'));
+        expect(source, findsOneWidget);
+        expect(find.text('默认书源'), findsOneWidget);
+
+        final sourceRect = tester.getRect(source);
+        final searchRect = tester.getRect(search);
+        final categoryRect = tester.getRect(category);
+        expect(sourceRect.left, lessThan(searchRect.left));
+        expect(searchRect.left - sourceRect.right, closeTo(8, 0.5));
+        expect(sourceRect.top, closeTo(categoryRect.top, 0.5));
+        expect(sourceRect.height, categoryRect.height);
+
+        final sourceContainer = tester.widget<Container>(
+          find.descendant(of: source, matching: find.byType(Container)).first,
+        );
+        final categoryContainer = tester.widget<Container>(
+          find.descendant(of: category, matching: find.byType(Container)).first,
+        );
+        final sourceDeco = sourceContainer.decoration! as BoxDecoration;
+        final categoryDeco = categoryContainer.decoration! as BoxDecoration;
+        expect(sourceDeco.color, categoryDeco.color);
+        expect(sourceDeco.borderRadius, categoryDeco.borderRadius);
+        expect(sourceDeco.border, categoryDeco.border);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.binding.setSurfaceSize(null);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 }

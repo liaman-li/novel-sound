@@ -38,6 +38,8 @@ Future<void> showReaderSettingsSheet({
   required double? systemBrightness,
   required ValueChanged<double> onBrightness,
   required VoidCallback onBrightnessEnd,
+  bool autoRotate = true,
+  ValueChanged<bool>? onAutoRotateChanged,
   required VoidCallback onFollowSystem,
   required bool autoTurnActive,
   required VoidCallback? onAutoTurn,
@@ -82,6 +84,8 @@ Future<void> showReaderSettingsSheet({
         systemBrightness: systemBrightness,
         onBrightness: onBrightness,
         onBrightnessEnd: onBrightnessEnd,
+        autoRotate: autoRotate,
+        onAutoRotateChanged: onAutoRotateChanged,
         onFollowSystem: onFollowSystem,
         autoTurnActive: autoTurnActive,
         onAutoTurn: onAutoTurn,
@@ -111,6 +115,8 @@ class ReaderAppearanceSheet extends StatefulWidget {
     required this.systemBrightness,
     required this.onBrightness,
     required this.onBrightnessEnd,
+    this.autoRotate = true,
+    this.onAutoRotateChanged,
     required this.onFollowSystem,
     required this.autoTurnActive,
     required this.onAutoTurn,
@@ -134,6 +140,8 @@ class ReaderAppearanceSheet extends StatefulWidget {
   final double? systemBrightness;
   final ValueChanged<double> onBrightness;
   final VoidCallback onBrightnessEnd;
+  final bool autoRotate;
+  final ValueChanged<bool>? onAutoRotateChanged;
   final VoidCallback onFollowSystem;
   final bool autoTurnActive;
   final VoidCallback? onAutoTurn;
@@ -173,6 +181,7 @@ class _ReaderAppearanceSheetState
   Key? _activeAdjustment;
   bool _closing = false;
   bool _brightnessPending = false;
+  late bool _autoRotate = widget.autoRotate;
 
   @override
   void initState() {
@@ -416,6 +425,7 @@ class _ReaderAppearanceSheetState
             children: [
               if (widget.deviceAvailable) _classicBrightnessRow(),
               _classicNegativeBrightnessRow(),
+              if (widget.onAutoRotateChanged != null) _autoRotateRow(),
               const ReaderSettingsDivider(),
               _classicFontSizeRow(),
               _classicBackgroundRow(preset),
@@ -545,6 +555,16 @@ class _ReaderAppearanceSheetState
       ),
     );
   }
+
+  Widget _autoRotateRow() => ReaderSettingsSwitchRow(
+    key: const ValueKey('reader-auto-rotate'),
+    label: '自动旋转',
+    value: _autoRotate,
+    onChanged: (enabled) {
+      setState(() => _autoRotate = enabled);
+      widget.onAutoRotateChanged?.call(enabled);
+    },
+  );
 
   Widget _classicNegativeBrightnessRow() {
     const key = ValueKey('reader-negative-brightness');
@@ -1154,6 +1174,7 @@ class _ReaderAppearanceSheetState
       _typography(ReaderTypographyCategory.paragraph),
     ],
     'page' => [
+      if (widget.onAutoRotateChanged != null) _adjustment(_autoRotateRow()),
       _typography(ReaderTypographyCategory.page),
       if (widget.deviceAvailable) ...[
         _brightnessSlider(),
