@@ -7,7 +7,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 }
 $lab = Join-Path $env:RUNNER_TEMP 'ab test 中文 #'
 $s = "$lab\lab-state"
-$link = "$lab\什锦铺 实验.lnk"
+$link = "$lab\AB test.lnk"
 $events = "$s\events.txt"
 function Put-Text($file,$value) {[IO.File]::WriteAllText($file,$value,[Text.UTF8Encoding]::new($false))}
 function Read-Text($file) {if ([IO.File]::Exists($file)) {return [IO.File]::ReadAllText($file)}; return ''}
@@ -59,14 +59,11 @@ if ($phase -eq 'fetch') {
     return
 }
 if ($phase -eq 'smoke') {
-    g++ -std=c++17 -O1 -static -municode -mwindows "$PSScriptRoot\entry.cpp" -lole32 -o "$env:RUNNER_TEMP\entry.exe"
+    g++ -std=c++17 -O1 -static -municode -mwindows "$PSScriptRoot\entry.cpp" -lole32 -luuid -o "$env:RUNNER_TEMP\entry.exe"
     Require-True ($LASTEXITCODE -eq 0) 'native entry build'
     Copy-Item -LiteralPath "$env:RUNNER_TEMP\entry.exe" -Destination "$lab\fqapp.exe"
-    $ws=New-Object -ComObject WScript.Shell
-    $sc=$ws.CreateShortcut($link)
-    $sc.TargetPath="$lab\fqapp.exe"
-    $sc.WorkingDirectory=$env:RUNNER_TEMP
-    $sc.Save()
+    $make=Start-Process -FilePath "$lab\fqapp.exe" -ArgumentList '--make-test-shortcut' -WindowStyle Hidden -Wait -PassThru
+    Require-True ($make.ExitCode -eq 0) 'IShellLinkW creation failed'
     Put-Text "$s\link.sha" (Get-FileHash -LiteralPath $link).Hash
     Put-Text "$s\A.confirmed" 'AB1:verified:A'
     Put-Text "$s\kind" 'flutter'

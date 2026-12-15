@@ -2,6 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <objbase.h>
+#include <shobjidl.h>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -117,13 +118,29 @@ static bool run(const wchar_t* slot, bool trial) {
     logLine("exit " + label + " " + std::to_string(code));
     return healthy;
 }
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+static int makeShortcut(const wchar_t* path) {
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 21;
+    IShellLinkW* link = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_IShellLinkW, reinterpret_cast<void**>(&link)))) return 22;
+    IPersistFile* file = nullptr;
+    if (FAILED(link->SetPath(path)) || FAILED(link->SetWorkingDirectory(root.parent_path().c_str())) ||
+        FAILED(link->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&file)))) return 23;
+    HRESULT saved = file->Save((root / L"AB test.lnk").c_str(), TRUE);
+    file->Release();
+    link->Release();
+    CoUninitialize();
+    return SUCCEEDED(saved) ? 0 : 24;
+}
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR args, int) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     try {
         wchar_t path[32768]{};
         if (!GetModuleFileNameW(nullptr, path, 32768)) return 10;
         root = fs::path(path).parent_path();
         state = root / L"lab-state";
+        if (std::wstring(args) == L"--make-test-shortcut" && fs::is_directory(state))
+            return makeShortcut(path);
         if (read(state / L"A.confirmed") != "AB1:verified:A") return 11;
         SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
         lease = CreateFileW((state/L"exclusive").c_str(), GENERIC_READ|GENERIC_WRITE,
