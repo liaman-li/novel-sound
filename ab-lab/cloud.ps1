@@ -59,8 +59,9 @@ if ($phase -eq 'fetch') {
     return
 }
 if ($phase -eq 'smoke') {
-    g++ -std=c++17 -O1 -static -municode -mwindows "$PSScriptRoot\entry.cpp" -lole32 -o "$lab\fqapp.exe"
+    g++ -std=c++17 -O1 -static -municode -mwindows "$PSScriptRoot\entry.cpp" -lole32 -o "$env:RUNNER_TEMP\entry.exe"
     Require-True ($LASTEXITCODE -eq 0) 'native entry build'
+    Copy-Item -LiteralPath "$env:RUNNER_TEMP\entry.exe" -Destination "$lab\fqapp.exe"
     $ws=New-Object -ComObject WScript.Shell
     $sc=$ws.CreateShortcut($link)
     $sc.TargetPath="$lab\fqapp.exe"
