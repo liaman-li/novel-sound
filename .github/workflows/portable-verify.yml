@@ -21,10 +21,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Use one absolute workspace path for shortcut and process checks
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - name: Test signed metadata, ZIP paths and architecture
         run: ./tools/windows_portable/package_test.ps1
       - name: Test interruption boundaries, timeouts and locks
-        run: ./tools/windows_portable/launcher_test.ps1
+        run: ./tools/windows_portable/launcher_test.ps1 -Base $env:RUNNER_TEMP
       - name: Verify pinned runtime and application artifacts
         env:
           GH_TOKEN: ${{ github.token }}
