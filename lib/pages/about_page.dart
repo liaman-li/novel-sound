@@ -11,7 +11,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/app_build_info.dart';
 import '../services/desktop_platform.dart' show isWindowsDesktop;
+import '../services/windows_portable_update.dart';
 import '../services/windows_update_check.dart';
+import '../widgets/windows_portable_update_dialog.dart';
 import '../widgets/app_ui/app_ui_scope.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/settings/classic_settings_icons.dart';
@@ -238,7 +240,9 @@ class _AboutInfoCard extends StatelessWidget {
           _InfoRow(
             icon: LucideIcons.square_arrow_out_up_right,
             title: '检查更新',
-            subtitle: isWindowsDesktop && windowsUpdate.supported
+            subtitle: isWindowsDesktop && portableBuild > 0
+                ? 'Windows 便携体验版 ${portableBuild == 1 ? "A" : "B"} · 独立数据'
+                : isWindowsDesktop && windowsUpdate.supported
                 ? '检查 Windows ${AppBuildInfo.channelLabelFor(windowsUpdate.channel)}更新'
                 : '前往 GitHub 发布页查看新版本',
             onTap: isWindowsDesktop
@@ -468,6 +472,14 @@ Future<void> _checkWindowsUpdate(
   BuildContext context,
   WindowsUpdateCheck update,
 ) async {
+  if (portableBuild > 0) {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) =>
+          WindowsPortableUpdateDialog(update: WindowsPortableUpdate()),
+    );
+  }
   final check = update.check();
   final openPage = await showDialog<bool>(
     context: context,

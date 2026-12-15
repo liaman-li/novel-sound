@@ -148,6 +148,8 @@ class CoreLibraryManager {
   /// Relaunches the app after the user explicitly chose the immediate option.
   /// Android hands off to a native restart process before exiting this process.
   Future<bool> restartNow() async {
+    // Only the fixed launcher may start a portable slot and hold its lease.
+    if (const int.fromEnvironment('FQ_PORTABLE_BUILD') > 0) return false;
     if (Platform.isAndroid) {
       try {
         return await _androidRestartChannel.invokeMethod<bool>('restart') ??
