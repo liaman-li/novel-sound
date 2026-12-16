@@ -1,0 +1,37 @@
+name: Portable Windows application and probe
+on:
+  push:
+    branches: [verify/windows-portable-abc]
+    paths: ['lib/**', 'tools/windows_portable/trial/assemble.ps1', 'tools/windows_portable/live/*.inc', 'tools/windows_portable/live/inject.ps1', '.github/workflows/portable-payload.yml']
+permissions:
+  contents: read
+jobs:
+  payload:
+    if: github.repository == 'liaman-li/novel-sound'
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [kit, live]
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - shell: bash
+        run: if ! command -v unzip >/dev/null 2>&1; then choco install unzip --yes --no-progress; fi
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: false
+          pub-cache: true
+      - run: flutter precache --windows
+      - run: flutter pub get --enforce-lockfile
+      - run: ./tools/windows_portable/trial/assemble.ps1 -Kind ${{ matrix.variant }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: portable-${{ matrix.variant }}
+          path: ${{ runner.temp }}/payload/*.so
+          retention-days: 14
+          if-no-files-found: error

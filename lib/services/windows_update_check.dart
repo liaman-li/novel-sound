@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 
 import 'app_build_info.dart';
 
@@ -75,7 +78,54 @@ class WindowsUpdateCheck {
   Future<WindowsUpdateResult> check() async =>
       (await _request(portable: false)).result;
 
-  Future<WindowsUpdatePlan> checkPortable() => _request(portable: true);
+  Future<WindowsUpdatePlan> checkPortable() async {
+    if (!AppBuildInfo.bundled) return _request(portable: true);
+    const stage = AppBuildInfo.trial;
+    if (stage == 3) return _failure(UpdateStatus.current);
+    const next = stage + 1;
+    const archive = 'fqapp-windows-portable-v1.0.207.zip';
+    try {
+      final root = Platform.environment['FQ_PORTABLE_ROOT']!;
+      final file = File(p.join(root, 'updates', '$next', '$archive.signed'));
+      if (await file.length() > 65536) throw const FormatException();
+      final raw = await file.readAsBytes();
+      final lines = utf8.decode(raw).split('\n');
+      final source = '$stage' * 40;
+      final target = '$next' * 40;
+      final build = lines[2].split(' ');
+      if (lines.length != 8 ||
+          lines[1] != 'fqapp-feed-v1 windows-x64 liaman-li/novel-sound trial' ||
+          build.length != 4 ||
+          build[0] != 'preview' ||
+          build[1] != target ||
+          build[2] != '1.0.207' ||
+          lines[4] != archive ||
+          !RegExp(r'^[a-f0-9]{64}$').hasMatch(build[3]) ||
+          !RegExp(r'^[a-f0-9]{64}$').hasMatch(lines[5])) {
+        throw const FormatException();
+      }
+      // This only supplies the same metadata as the release API. The signed
+      // launcher revalidates it before showing the update action and staging.
+      return (
+        result: (
+          status: UpdateStatus.available,
+          target: '便携体验版 ${AppBuildInfo.stages[next]}',
+        ),
+        candidate: (
+          channel: 'preview',
+          source: source,
+          revision: target,
+          version: build[2],
+          windowsDigest: build[3],
+          zipDigest: lines[5],
+          bytes: int.parse(lines[6]),
+          manifestDigest: sha256.convert(raw).toString(),
+        ),
+      );
+    } catch (_) {
+      return _failure(UpdateStatus.unverified);
+    }
+  }
 
   static WindowsUpdatePlan _failure(UpdateStatus status) =>
       (result: (status: status, target: null), candidate: null);

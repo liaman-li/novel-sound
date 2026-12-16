@@ -144,9 +144,13 @@ class _UpdateDialogState extends State<WindowsUpdateDialog> {
     final busy = transferring || phase == _Phase.restarting;
     final message = switch (result?.status) {
       UpdateStatus.available => '发现新的 Windows $channel',
-      UpdateStatus.current => '已是当前 Windows $channel',
+      UpdateStatus.current =>
+        AppBuildInfo.bundled ? '当前为便携体验版 C，两次更新已完成。' : '已是当前 Windows $channel',
       UpdateStatus.behind => '官方$channel比当前版本早，建议保留当前版本。',
-      UpdateStatus.unverified => '无法确认 Windows 构建的更新顺序，请查看发布说明。',
+      UpdateStatus.unverified =>
+        AppBuildInfo.bundled
+            ? '体验包内的更新文件缺失或损坏，请将原 ZIP 完整解压到另一个空目录。'
+            : '无法确认 Windows 构建的更新顺序，请查看发布说明。',
       UpdateStatus.unsupported => '无法确认此构建的官方更新频道，可手动查看发布页。',
       UpdateStatus.rateLimited => 'GitHub 请求受限，请稍后重试。',
       UpdateStatus.unavailable => '暂时无法获取发布信息，请检查网络后重试。',
@@ -154,10 +158,14 @@ class _UpdateDialogState extends State<WindowsUpdateDialog> {
     };
     final detail = switch (phase) {
       _Phase.checking => result != null ? '正在验证更新清单…' : '',
+      _Phase.available when AppBuildInfo.bundled =>
+        '将使用随包提供的 ${(bytes / 1048576).toStringAsFixed(1)} MB 更新文件。校验通过后自动保存进度并重启。',
       _Phase.available =>
         '将下载 ${(bytes / 1048576).toStringAsFixed(1)} MB 的官方便携包。校验通过后，将保存阅读进度、退出并重启。',
       _Phase.downloading =>
-        cancelling ? '正在取消…' : '正在下载  ${(progress * 100).floor()}%',
+        cancelling
+            ? '正在取消…'
+            : '${AppBuildInfo.bundled ? "正在准备" : "正在下载"}  ${(progress * 100).floor()}%',
       _Phase.verifying => cancelling ? '正在取消…' : '正在验证签名、解压并检查程序文件…',
       _Phase.restarting => '正在保存数据并重启…',
       _Phase.failed => error,
@@ -187,7 +195,7 @@ class _UpdateDialogState extends State<WindowsUpdateDialog> {
               Text(
                 '当前  ${AppBuildInfo.formatLabel(channel: update.channel, revision: update.revision, version: update.version)}',
               ),
-              Text('发布  $target'),
+              Text('${AppBuildInfo.bundled ? "下一版" : "发布"}  $target'),
             ],
             if (detail.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -207,7 +215,7 @@ class _UpdateDialogState extends State<WindowsUpdateDialog> {
               onPressed: () => Navigator.pop(context),
               child: const Text('关闭'),
             ),
-          if (!busy && !checking)
+          if (!busy && !checking && !AppBuildInfo.bundled)
             TextButton(
               onPressed: () => Navigator.pop(context, true),
               child: const Text('查看发布页'),

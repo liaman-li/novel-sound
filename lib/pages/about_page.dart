@@ -240,7 +240,9 @@ class _AboutInfoCard extends StatelessWidget {
           _InfoRow(
             icon: LucideIcons.square_arrow_out_up_right,
             title: '检查更新',
-            subtitle: isWindowsDesktop && windowsUpdate.supported
+            subtitle: AppBuildInfo.bundled
+                ? '${AppBuildInfo.channelLabel} · 第 ${AppBuildInfo.trial}/3 版 · 独立数据'
+                : isWindowsDesktop && windowsUpdate.supported
                 ? '检查 Windows ${AppBuildInfo.channelLabelFor(windowsUpdate.channel)}更新'
                 : '前往 GitHub 发布页查看新版本',
             onTap: isWindowsDesktop
@@ -470,7 +472,9 @@ Future<void> _checkWindowsUpdate(
   BuildContext context,
   WindowsUpdateCheck update,
 ) async {
-  final portable = WindowsPortableUpdate.enabled && update.supported
+  final portable =
+      WindowsPortableUpdate.enabled &&
+          (AppBuildInfo.bundled || update.supported)
       ? WindowsPortableUpdate()
       : null;
   final openPage = await showDialog<bool>(

@@ -9,12 +9,19 @@ abstract final class AppBuildInfo {
   );
   static const revision = String.fromEnvironment('FQAPP_BUILD_SHA');
   static const repository = String.fromEnvironment('FQAPP_BUILD_REPOSITORY');
+  static const trial = int.fromEnvironment('FQ_TRIAL_STAGE');
+  static const stages = ['', 'A', 'B', 'C'];
+  static bool get bundled =>
+      repository == 'liaman-li/novel-sound' &&
+      channel == 'experimental' &&
+      trial >= 1 &&
+      trial <= 3;
 
   static String channelLabelFor(String channel) => switch (channel) {
     'release' => '正式版',
     'preview' => '预览版',
     'ci' => 'CI 构建',
-    'experimental' => '实验版',
+    'experimental' => bundled ? '便携体验版 ${stages[trial]}' : '实验版',
     'local' => '本地构建',
     _ => '渠道未知',
   };
