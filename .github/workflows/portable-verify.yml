@@ -1,0 +1,54 @@
+name: Windows portable ABC acceptance
+on:
+  push:
+    branches: [verify/windows-portable-abc]
+    paths:
+      - '.github/workflows/portable-verify.yml'
+      - 'tools/windows_portable/*.cs'
+      - 'tools/windows_portable/build.ps1'
+      - 'tools/windows_portable/inputs.py'
+      - 'tools/windows_portable/trial/bundle.ps1'
+      - 'tools/windows_portable/trial/kit_test.ps1'
+      - 'tools/windows_portable/trial/readme.txt'
+      - 'tools/windows_portable/live/run.ps1'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.repository == 'liaman-li/novel-sound'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [kit, live]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify pinned runtime and three release builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          python tools/windows_portable/inputs.py ${{ matrix.kind }}
+      - name: Sign and assemble isolated three-stage trial
+        run: ./tools/windows_portable/trial/bundle.ps1 -Kind ${{ matrix.kind }}
+      - name: Test the unmodified ZIP twice through its original shortcut
+        if: matrix.kind == 'kit'
+        run: ./tools/windows_portable/trial/kit_test.ps1
+      - name: Search, read, interrupt C, recover B, retry and reopen C
+        if: matrix.kind == 'live'
+        run: ./tools/windows_portable/live/run.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.kind == 'kit'
+        with:
+          name: Fqapp-Portable-Windows-x64-ABC
+          path: |
+            ${{ runner.temp }}/Fqapp-Portable-Windows-x64-ABC.zip
+            ${{ runner.temp }}/Fqapp-Portable-Windows-x64-ABC.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

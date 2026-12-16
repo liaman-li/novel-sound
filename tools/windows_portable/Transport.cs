@@ -8,7 +8,9 @@ using System.Threading;
 
 internal static class Transport {
     static volatile bool cancelled;
+#if !PORTABLE_BUNDLE
     static volatile HttpWebRequest request;
+#endif
 
     static void Report(string status) {
         Console.Out.WriteLine(status);
@@ -19,6 +21,7 @@ internal static class Transport {
         if (cancelled) throw new OperationCanceledException();
     }
 
+#if !PORTABLE_BUNDLE
     // Production always fetches assets from the official release, including
     // after preview is replaced. Both files must match the user's pinned offer.
     static Uri Source(Package.Offer offer, string name) {
@@ -34,8 +37,19 @@ internal static class Transport {
 #endif
     }
 
+#endif
     static void Fetch(Package.Offer offer, string name, string dst, long size) {
         long limit = size == 0 ? 65536 : size;
+#if PORTABLE_BUNDLE
+        string step;
+        if (offer.Current == new string('1', 40) && offer.Target.Revision == new string('2', 40)) step = "2";
+        else if (offer.Current == new string('2', 40) && offer.Target.Revision == new string('3', 40)) step = "3";
+        else throw new InvalidDataException("Unknown trial transition");
+        var root = Path.GetDirectoryName(typeof(Transport).Assembly.Location);
+        var path = Path.Combine(root, "updates", step, name);
+        Package.CheckPath(path);
+        using (Stream input = File.OpenRead(path)) Copy(input, dst, size, limit);
+#else
         Uri url = Source(offer, name);
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         for (int hop = 0; hop <= 2; hop++) {
@@ -71,6 +85,7 @@ internal static class Transport {
             }
         }
         throw new InvalidDataException("redirect limit");
+#endif
     }
 
     static void Copy(Stream input, string dst, long size, long limit) {
@@ -187,8 +202,10 @@ internal static class Transport {
                         try {
                             if (Console.ReadLine() == "cancel") {
                                 cancelled = true;
+#if !PORTABLE_BUNDLE
                                 var current = request;
                                 if (current != null) current.Abort();
+#endif
                             }
                         } catch (Exception) { }
                     });

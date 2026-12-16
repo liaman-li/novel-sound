@@ -12,8 +12,13 @@ using System.Text.RegularExpressions;
 internal static class Package
 {
     internal const string Index = "slot.signed";
+#if PORTABLE_BUNDLE
+    internal const string SlotHeader = "fqapp-slot-v1 windows-x64 liaman-li/novel-sound trial";
+    internal const string FeedHeader = "fqapp-feed-v1 windows-x64 liaman-li/novel-sound trial";
+#else
     internal const string SlotHeader = "fqapp-slot-v1 windows-x64 ch6vip/novel-sound";
     internal const string FeedHeader = "fqapp-feed-v1 windows-x64 ch6vip/novel-sound";
+#endif
     internal static readonly Encoding Utf8 = new UTF8Encoding(false, true);
     private const int MaxEntries = 8192;
     private const long MaxFile = 512L << 20;
