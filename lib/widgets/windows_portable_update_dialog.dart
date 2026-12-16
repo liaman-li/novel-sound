@@ -143,6 +143,7 @@ class _UpdateDialogState extends State<WindowsUpdateDialog> {
         phase == _Phase.downloading || phase == _Phase.verifying;
     final busy = transferring || phase == _Phase.restarting;
     final message = switch (result?.status) {
+      UpdateStatus.available when AppBuildInfo.bundled => '发现随包提供的下一版',
       UpdateStatus.available => '发现新的 Windows $channel',
       UpdateStatus.current =>
         AppBuildInfo.bundled ? '当前为便携体验版 C，两次更新已完成。' : '已是当前 Windows $channel',
@@ -170,6 +171,7 @@ class _UpdateDialogState extends State<WindowsUpdateDialog> {
       _Phase.restarting => '正在保存数据并重启…',
       _Phase.failed => error,
       _Phase.manual when error.isNotEmpty => error,
+      _Phase.manual when AppBuildInfo.bundled => '',
       _Phase.manual
           when widget.portable != null &&
               result?.status == UpdateStatus.available =>
