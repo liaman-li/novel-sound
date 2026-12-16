@@ -1,0 +1,63 @@
+name: Portable ABC runtime
+on:
+  push:
+    branches: [verify/windows-portable-abc]
+    paths: ['.github/workflows/portable-native.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'liaman-li/novel-sound'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - shell: bash
+        run: if ! command -v unzip >/dev/null 2>&1; then choco install unzip --yes --no-progress; fi
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: false
+          pub-cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: ./scripts/prepare_windows_media.ps1
+      - run: flutter build windows --no-pub --release --no-tree-shake-icons --target lib/main.dart
+      - run: node scripts/build_plugin_host.cjs --windows
+      - run: python scripts/collect_windows_licenses.py
+      - name: Retain native dependencies only
+        run: |
+          $dir = 'build/windows/x64/runner/Release'
+          foreach ($name in 'novel_official.zip','short_drama_discover.zip') {
+            if (Test-Path -LiteralPath "$dir/data/flutter_assets/assets/plugins/$name") {
+              throw "Retired plugin in the new runtime: $name"
+            }
+          }
+          foreach ($name in 'fqapp.exe','flutter_windows.dll','fqapi_core.dll','fq_plugin_host.dll','libmpv-2.dll','data/app.so') {
+            if (!(Test-Path -LiteralPath "$dir/$name")) { throw "Missing $name" }
+          }
+          if ((Get-FileHash "$dir/fqapi_core.dll").Hash -ne (Get-FileHash 'prebuilt/core/fqapi_core-1.0.207+216-windows-x64.dll').Hash) { throw "Wrong core binary" }
+          Copy-Item LICENSE "$dir/LICENSE.txt"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $out = [IO.Compression.ZipFile]::Open((Join-Path $pwd 'runtime.zip'), 'Create')
+          try {
+            Get-ChildItem -LiteralPath $dir -Force -Recurse -File | ForEach-Object {
+              $rel = [IO.Path]::GetRelativePath((Resolve-Path $dir).Path,$_.FullName).Replace('\','/')
+              if ($rel -ne 'data/app.so') {
+                [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($out,$_.FullName,$rel) | Out-Null
+              }
+            }
+          } finally { $out.Dispose() }
+          Get-FileHash runtime.zip | Format-List
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: portable-runtime
+          path: runtime.zip
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
