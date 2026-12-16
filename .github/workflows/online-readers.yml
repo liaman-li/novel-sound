@@ -1,0 +1,76 @@
+name: Online update lab - portable cross-version readers
+on:
+  push:
+    branches: [verify/windows-online-lab]
+    paths:
+      - .github/workflows/online-readers.yml
+      - tools/windows_portable/online/*.inc
+      - tools/windows_portable/online/overlay.py
+      - lib/**
+permissions:
+  contents: read
+jobs:
+  reader:
+    if: github.repository == 'liaman-li/novel-sound'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - stage: 1
+            source: df3bb0a3371739a02a5eae36d865372808c48109
+            target: 0712c0e5acf6ac1478aa2d91cd014a0d7d64a7ef
+            build: 213
+          - stage: 2
+            source: 0712c0e5acf6ac1478aa2d91cd014a0d7d64a7ef
+            target: 99829af6371ad1875857d07703ebdefe3b0f39dc
+            build: 213
+          - stage: 3
+            source: 99829af6371ad1875857d07703ebdefe3b0f39dc
+            target: last
+            build: 216
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          repository: ch6vip/novel-sound
+          ref: ${{ matrix.source }}
+          persist-credentials: false
+      - working-directory: source
+        run: |
+          if ((git rev-parse HEAD) -ne '${{ matrix.source }}') { throw 'wrong source' }
+          if (!(Select-String -Path pubspec.yaml -SimpleMatch 'version: 1.0.207+${{ matrix.build }}')) { throw 'wrong build number' }
+      - shell: bash
+        run: if ! command -v unzip >/dev/null 2>&1; then choco install unzip --yes --no-progress; fi
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: false
+          pub-cache: true
+      - run: python tools/windows_portable/online/overlay.py source ${{ matrix.stage }}
+      - working-directory: source
+        run: flutter pub get --enforce-lockfile
+      - name: Analyze portable reader and build Windows AOT
+        working-directory: source
+        run: |
+          dart analyze lib/main.dart lib/services/windows_update_check.dart lib/services/windows_portable_update.dart lib/online_profile_probe.dart lib/online_trial.dart lib/pages/about_page.dart
+          if ($LASTEXITCODE) { throw 'Overlay analysis failed' }
+          $defines = @('FQAPP_WINDOWS_PORTABLE=true','FQAPP_BUILD_CHANNEL=experimental',
+              'FQAPP_BUILD_SHA=${{ matrix.source }}','FQAPP_BUILD_REPOSITORY=liaman-li/novel-sound',
+              'FQ_NEXT_SOURCE=${{ matrix.target }}','FQ_TRIAL_STAGE=${{ matrix.stage }}',
+              'FQ_LAB_TAG=win-online-lab-${{ github.run_id }}')
+          $encoded = ($defines | ForEach-Object {[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_))}) -join ','
+          flutter assemble --no-version-check --output=build -dTargetPlatform=windows-x64 -dTrackWidgetCreation=false -dBuildMode=release '-dTargetFile=lib/main.dart' -dTreeShakeIcons=false -dDartObfuscation=false "--DartDefines=$encoded" release_bundle_windows-x64_assets
+          if ($LASTEXITCODE) { throw 'Release assembly failed' }
+          Write-Output "AOT ${{ matrix.stage }} $((Get-FileHash 'build/windows/app.so').Hash)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: lab-reader-${{ matrix.stage }}
+          path: source/build/windows/app.so
+          retention-days: 7
+          if-no-files-found: error

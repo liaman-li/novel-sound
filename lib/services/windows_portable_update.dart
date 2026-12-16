@@ -11,7 +11,9 @@ import 'windows_update_check.dart';
 /// The fixed launcher verifies the active slot and signed feed. Only the exact
 /// target it accepted during this check can be staged after user confirmation.
 class WindowsPortableUpdate {
-  WindowsPortableUpdate({this.startHelper = _startHelper});
+  WindowsPortableUpdate({this.startHelper = _startHelper, this.onResume});
+
+  final void Function(int offset, int length)? onResume;
 
   static bool get enabled =>
       WindowsPortableProfile.enabled &&
@@ -87,6 +89,7 @@ class WindowsPortableUpdate {
       if (_cancelled) process.stdin.writeln('cancel');
       var available = false;
       var verifying = false;
+      var transferred = 0;
       var staged = false;
       String? failure;
       await for (final line
@@ -97,10 +100,30 @@ class WindowsPortableUpdate {
           case ['AVAILABLE', final length] when !available:
             available = int.tryParse(length) == candidate.bytes;
             if (!available) failure = 'VERIFY';
+          case ['RESUMED', final start, final length]
+              when progress != null &&
+                  available &&
+                  !verifying &&
+                  transferred == 0:
+            final offset = int.tryParse(start);
+            if (offset == null ||
+                offset <= 0 ||
+                offset >= candidate.bytes ||
+                int.tryParse(length) != candidate.bytes) {
+              failure = 'VERIFY';
+            } else {
+              transferred = offset;
+              onResume?.call(offset, candidate.bytes);
+              progress(offset / candidate.bytes);
+            }
           case ['PROGRESS', final done, final length]
               when progress != null && available && !verifying:
             final bytes = int.tryParse(done);
-            if (bytes != null && int.tryParse(length) == candidate.bytes) {
+            if (bytes != null &&
+                bytes >= transferred &&
+                bytes <= candidate.bytes &&
+                int.tryParse(length) == candidate.bytes) {
+              transferred = bytes;
               progress((bytes / candidate.bytes).clamp(0, 1));
             }
           case ['VERIFY'] when progress != null && available && !verifying:
