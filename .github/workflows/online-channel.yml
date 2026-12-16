@@ -1,0 +1,79 @@
+name: Windows online lab release and recovery
+on:
+  push:
+    branches: [verify/windows-online-lab]
+    paths: ['.github/workflows/online-channel.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    if: github.repository == 'liaman-li/novel-sound' && github.actor == 'liaman-li'
+    runs-on: windows-latest
+    timeout-minutes: 32
+    outputs:
+      signed_id: ${{ steps.upload.outputs.artifact-id }}
+      signed_hash: ${{ steps.upload.outputs.artifact-digest }}
+      proof: ${{ steps.sign.outputs.proof }}
+      starter: ${{ steps.sign.outputs.starter }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify three frozen source trees and release inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          python tools/windows_portable/online/inputs.py
+      - id: sign
+        name: Sign inventories and two approved transitions with an ephemeral key
+        run: ./tools/windows_portable/online/pack.ps1
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: signed-online-windows
+          path: ${{ runner.temp }}/public/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  prerelease:
+    needs: package
+    if: github.repository == 'liaman-li/novel-sound' && github.actor == 'liaman-li'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/windows_portable/online
+      - name: Create one new fork-only test prerelease and compare all assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED_ID: ${{ needs.package.outputs.signed_id }}
+          SIGNED_HASH: ${{ needs.package.outputs.signed_hash }}
+        run: python3 tools/windows_portable/online/publish.py
+  verify:
+    needs: [package, prerelease]
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [continuous, interrupted]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/windows_portable/online
+      - name: Launch only A and verify both updates over public HTTPS
+        env:
+          STARTER_DIGEST: ${{ needs.package.outputs.starter }}
+          PROOF_DIGEST: ${{ needs.package.outputs.proof }}
+        run: ./tools/windows_portable/online/start.ps1 -Scenario ${{ matrix.scenario }}

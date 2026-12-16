@@ -12,7 +12,10 @@ using System.Text.RegularExpressions;
 internal static class Package
 {
     internal const string Index = "slot.signed";
-#if PORTABLE_BUNDLE
+#if PORTABLE_ONLINE
+    internal const string SlotHeader = "fqapp-slot-v1 windows-x64 liaman-li/novel-sound online";
+    internal const string FeedHeader = "fqapp-feed-v1 windows-x64 liaman-li/novel-sound online";
+#elif PORTABLE_BUNDLE
     internal const string SlotHeader = "fqapp-slot-v1 windows-x64 liaman-li/novel-sound trial";
     internal const string FeedHeader = "fqapp-feed-v1 windows-x64 liaman-li/novel-sound trial";
 #else

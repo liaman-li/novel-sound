@@ -2,8 +2,10 @@
 // It only prepares an inactive, signed slot. The current program keeps running.
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 internal static class Transport {
@@ -25,7 +27,10 @@ internal static class Transport {
     // Production always fetches assets from the official release, including
     // after preview is replaced. Both files must match the user's pinned offer.
     static Uri Source(Package.Offer offer, string name) {
-#if PORTABLE_TEST
+#if PORTABLE_ONLINE
+        return new Uri("https://github.com/liaman-li/novel-sound/releases/download/" +
+                       OnlineChannel.Asset(offer, name));
+#elif PORTABLE_TEST
         int port;
         if (Int32.TryParse(Environment.GetEnvironmentVariable("FQ_TEST_PORT"), out port)
             && port > 1024 && port <= 65535)
@@ -38,7 +43,7 @@ internal static class Transport {
     }
 
 #endif
-    static void Fetch(Package.Offer offer, string name, string dst, long size) {
+    static void Fetch(Package.Offer offer, string name, string dst, long size, long offset = 0) {
         long limit = size == 0 ? 65536 : size;
 #if PORTABLE_BUNDLE
         string step;
@@ -62,6 +67,7 @@ internal static class Transport {
             get.UseDefaultCredentials = false;
             get.Timeout = 15000;
             get.ReadWriteTimeout = 20000;
+            if (offset > 0) get.AddRange(offset);
             if (url.IsLoopback) get.Proxy = null;
             using (var response = (HttpWebResponse)get.GetResponse()) {
                 int status = (int)response.StatusCode;
@@ -75,12 +81,22 @@ internal static class Transport {
                     url = next;
                     continue;
                 }
-                if (status != 200) throw new WebException("unexpected HTTP status");
-                if (response.ContentLength > limit ||
-                    (size > 0 && response.ContentLength >= 0 && response.ContentLength != size))
+                if (status == 206) {
+                    string expected = String.Format(CultureInfo.InvariantCulture,
+                        "bytes {0}-{1}/{2}", offset, size - 1, size);
+                    if (offset == 0 || response.Headers["Content-Range"] != expected)
+                        throw new InvalidDataException("invalid range");
+                } else if (status == 200) {
+                    // A server may ignore Range. Never append a full response.
+                    if (response.Headers["Content-Range"] != null)
+                        throw new InvalidDataException("unexpected range");
+                    offset = 0;
+                } else throw new WebException("unexpected HTTP status");
+                if (response.ContentLength > limit - offset ||
+                    (size > 0 && response.ContentLength >= 0 && response.ContentLength != size - offset))
                     throw new InvalidDataException("unexpected file length");
                 using (Stream input = response.GetResponseStream())
-                    Copy(input, dst, size, limit);
+                    Copy(input, dst, size, limit, offset);
                 return;
             }
         }
@@ -88,11 +104,35 @@ internal static class Transport {
 #endif
     }
 
-    static void Copy(Stream input, string dst, long size, long limit) {
+    // GetFileAttributes alone cannot distinguish a hard link from a new
+    // download. Check the exact handle before appending to a previous file.
+    [StructLayout(LayoutKind.Explicit, Size = 52)]
+    struct FileInfoByHandle {
+        [FieldOffset(0)] internal FileAttributes Attributes;
+        [FieldOffset(40)] internal uint Links;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetFileInformationByHandle(
+        Microsoft.Win32.SafeHandles.SafeFileHandle file, out FileInfoByHandle info);
+
+    static void Copy(Stream input, string dst, long size, long limit, long offset = 0) {
         byte[] buffer = new byte[131072];
         var elapsed = Stopwatch.StartNew();
-        long count = 0, last = 0;
-        using (var output = new FileStream(dst, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+        long count = offset, last = offset;
+        Package.CheckPath(dst);
+        if (offset == 0 && size > 0 && File.Exists(dst)) File.Delete(dst);
+        var mode = offset == 0 ? FileMode.CreateNew : FileMode.Open;
+        using (var output = new FileStream(dst, mode, FileAccess.Write, FileShare.None)) {
+            if (offset > 0) {
+                FileInfoByHandle info;
+                if (!GetFileInformationByHandle(output.SafeFileHandle, out info) ||
+                    info.Links != 1 || (info.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                    output.Length != offset)
+                    throw new InvalidDataException("unsafe download checkpoint");
+                output.Position = offset;
+                Report("RESUMED " + offset + " " + size);
+            }
             for (;;) {
                 CheckCancel();
                 if (elapsed.Elapsed.TotalMinutes > 12) throw new WebException("deadline");
@@ -102,14 +142,44 @@ internal static class Transport {
                 if (count > limit) throw new InvalidDataException("response too large");
                 output.Write(buffer, 0, n);
                 if (size > 0 && (count == size || count - last >= 524288)) {
+                    output.Flush(true);
                     Report("PROGRESS " + count + " " + size);
                     last = count;
                 }
             }
             if (count == 0 || (size > 0 && count != size))
-                throw new InvalidDataException("incomplete transfer");
+                throw new WebException("incomplete transfer");
             output.Flush(true);
         }
+    }
+
+    static void FetchArchive(Package.Offer offer, string state, string zip, long bytes) {
+#if !PORTABLE_BUNDLE && (PORTABLE_ONLINE || PORTABLE_TEST)
+        // VerifyFeed already authenticated the precise ZIP hash, byte count,
+        // target inventory and allowable source inventories. Only use that
+        // envelope's checkpoint. The staging lease serializes all writers.
+        var part = Path.Combine(state, offer.FeedHash + ".part");
+        Package.CheckPath(part);
+        try {
+            long offset = File.Exists(part) ? new FileInfo(part).Length : 0;
+            if (offset > bytes) throw new InvalidDataException("oversized download checkpoint");
+            if (offset < bytes) Fetch(offer, offer.Target.Archive, part, bytes, offset);
+            else Report("PROGRESS " + bytes + " " + bytes);
+            Package.CheckPath(part);
+            // Moving to the helper's private directory also makes digest
+            // failures non-resumable. Extract hashes the complete ZIP again.
+            File.Move(part, zip);
+        } catch (Exception e) {
+            // Preserve a short file after a connection drop or process kill.
+            if (e is InvalidDataException || cancelled) {
+                Package.CheckPath(part);
+                File.Delete(part);
+            }
+            throw;
+        }
+#else
+        Fetch(offer, offer.Target.Archive, zip, bytes);
+#endif
     }
 
     static void RemoveWork(string path) {
@@ -155,7 +225,7 @@ internal static class Transport {
         if (!stage) return 0;
         string previousFailure = Path.Combine(state, "rollback.txt");
         Package.CheckPath(previousFailure);
-        Fetch(offer, offer.Target.Archive, zip, bytes);
+        FetchArchive(offer, state, zip, bytes);
         CheckCancel();
         Report("VERIFY");
         Directory.CreateDirectory(fresh);
