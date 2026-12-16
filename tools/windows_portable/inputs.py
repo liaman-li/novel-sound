@@ -48,5 +48,5 @@ kind, = sys.argv[1:]
 if kind not in ("kit", "live"):
     raise ValueError("Unexpected mode")
 fetch(49759293363, "58a46da3c7e889abaf97edfa544d7fb6b054ea58", "portable-runtime", ["runtime.zip"])
-fetch(49759979197, "7899110fec15172e663d39661863cf8994551df4", "portable-" + kind,
+fetch(49761516452, "0d36d574b5064edac056642f3667f7ba78351ae5", "portable-" + kind,
       [f"{kind}-{n}.so" for n in (1, 2, 3)])
