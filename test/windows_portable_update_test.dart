@@ -100,6 +100,52 @@ class _Launcher implements Process {
 
 void main() {
   test(
+    'an authenticated HTTP range restores progress on the next attempt',
+    () async {
+      final resumes = <(int, int)>[];
+      final update = WindowsPortableUpdate(
+        onResume: (offset, total) => resumes.add((offset, total)),
+        startHelper: (args) async => _Launcher(
+          args.first == '--check'
+              ? 'AVAILABLE 46137344'
+              : 'AVAILABLE 46137344\nRESUMED 11534336 46137344\n'
+                    'PROGRESS 23068672 46137344\nPROGRESS 46137344 46137344\nVERIFY\nSTAGED\n',
+        ),
+      );
+      final progress = <double?>[];
+      await update.check(_candidate);
+      await update.stage(progress.add);
+      expect(resumes, [(11534336, 46137344)]);
+      expect(progress, [0.25, 0.5, 1.0, null]);
+    },
+  );
+
+  test(
+    'reject wrong, repeated, late or out-of-bounds resume receipts',
+    () async {
+      for (final line in [
+        'RESUMED 1 23',
+        'RESUMED 0 46137344',
+        'RESUMED -1 46137344',
+        'RESUMED 46137344 46137344',
+        'RESUMED 23 46137344\nRESUMED 60 46137344',
+        'PROGRESS 23 46137344\nRESUMED 1 46137344',
+      ]) {
+        final update = WindowsPortableUpdate(
+          startHelper: (args) async => _Launcher(
+            args.first == '--check'
+                ? 'AVAILABLE 46137344'
+                : 'AVAILABLE 46137344\n$line\nVERIFY\nSTAGED\n',
+          ),
+        );
+        await update.check(_candidate);
+        await expectLater(update.stage((_) {}), throwsA(isA<UpdateFailure>()));
+        await expectLater(update.restart(), throwsA(isA<UpdateFailure>()));
+      }
+    },
+  );
+
+  test(
     'both helpers receive the same pinned release and require a fresh check',
     () async {
       final calls = <List<String>>[];

@@ -59,6 +59,10 @@ class Reader {
     foreach ($file in 'flutter_windows.dll','fqapi_core.dll','fq_plugin_host.dll','libmpv-2.dll') {
         Copy-Item -LiteralPath "$payload\fqapp.exe" -Destination "$payload\$file"
     }
+    # Keep a partial response large enough to exercise durable progress.
+    $fixture = [byte[]]::new(1536KB)
+    [System.Random]::new(74).NextBytes($fixture)
+    [IO.File]::WriteAllBytes("$payload\data\fixture.bin", $fixture)
     foreach ($i in 1,2,3) {
         $release = Join-Path $work "release$i"
         $normal = "$work\base$i.zip"
