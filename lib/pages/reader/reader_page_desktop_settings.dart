@@ -13,7 +13,14 @@ extension _DesktopReaderPreferences on _ReaderPageState {
     final target = anchor.findRenderObject();
     return _showDesktopPanel(
       anchor: target is RenderBox && target.hasSize
-          ? target.localToGlobal(target.size.center(Offset.zero))
+          // Dialog coordinates start below the Windows caption.
+          ? target.localToGlobal(
+              target.size.center(Offset.zero),
+              ancestor: Navigator.of(
+                anchor,
+                rootNavigator: true,
+              ).overlay?.context.findRenderObject(),
+            )
           : Offset.zero,
     );
   }
@@ -469,6 +476,7 @@ class _DesktopSettingsPanelState extends State<_DesktopSettingsPanel> {
                     ListTile(
                       dense: true,
                       selected: i == _section,
+                      titleTextStyle: Theme.of(context).textTheme.bodyMedium,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(9),
                       ),
@@ -616,7 +624,10 @@ class _DesktopSettingsPanelState extends State<_DesktopSettingsPanel> {
         icon: const Icon(LucideIcons.chevron_down, size: 15),
         dropdownColor: palette.panelColor,
         alignment: AlignmentDirectional.centerStart,
-        style: TextStyle(color: palette.textColor, fontSize: 14),
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+          color: palette.textColor,
+          fontSize: 14,
+        ),
         items: [
           for (final e in names.entries)
             DropdownMenuItem(
@@ -920,7 +931,7 @@ class _DesktopSettingsPanelState extends State<_DesktopSettingsPanel> {
     );
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 12, 22, 10),
-      child: DefaultTextStyle(
+      child: DefaultTextStyle.merge(
         style: TextStyle(fontSize: 15, color: palette.textColor),
         child: Column(
           mainAxisSize: MainAxisSize.min,

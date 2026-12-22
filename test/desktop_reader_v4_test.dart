@@ -7,6 +7,7 @@ import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/pages/reader_page.dart';
 import 'package:fqapp/services/desktop_platform.dart';
 import 'package:fqapp/widgets/reader/desktop_reader_layout.dart';
+import 'package:fqapp/widgets/desktop_app_frame.dart';
 import 'package:fqapp/widgets/desktop_shell_scope.dart';
 import 'package:fqapp/widgets/reader/desktop_reader_top_bar.dart';
 import 'support/fakes.dart';
@@ -72,6 +73,7 @@ void main() {
     WidgetTester tester,
     TargetPlatform platform, {
     bool sidebar = false,
+    bool withFrame = false,
     Size size = const Size(1440, 900),
   }) async {
     DesktopPlatform.instance.resetWindowStateForTest();
@@ -91,6 +93,9 @@ void main() {
     await pumpReaderWidget(
       tester,
       MaterialApp(
+        builder: withFrame
+            ? (_, child) => DesktopAppFrame(child: child!)
+            : null,
         home: ReaderPage(
           bookId: 'desktop-v4',
           title: '雾港电台',
@@ -166,13 +171,19 @@ void main() {
   testWidgets('Aa previews font size and links to all five sections', (
     tester,
   ) async {
-    await open(tester, TargetPlatform.windows);
+    await open(tester, TargetPlatform.windows, withFrame: true);
     await tester.tapAt(tester.getCenter(byId('page')));
     await pumpReaderAndSettle(tester);
     await tester.tap(byId('style'));
     await pumpReaderAndSettle(tester);
     final slider = find.byKey(const ValueKey('desktop-slider-字号'));
     expect(find.text('快速排版'), findsOneWidget);
+    expect(
+      tester
+          .getBottomLeft(find.byKey(const ValueKey('desktop-quick-layout')))
+          .dy,
+      lessThan(tester.getTopLeft(byId('dock')).dy),
+    );
     final initial = tester.widget<Slider>(slider).value;
     await tester.tapAt(
       tester.getRect(slider).centerRight - const Offset(25, 0),
