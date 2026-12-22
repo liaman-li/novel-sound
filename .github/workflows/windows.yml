@@ -120,6 +120,9 @@ jobs:
         shell: pwsh
         run: |
           $testFiles = @(
+            'test/desktop_reader_v4_test.dart', 'test/desktop_reader_top_bar_test.dart',
+            'test/desktop_reader_502_test.dart', 'test/desktop_app_frame_test.dart',
+            'test/reader_desktop_comments_test.dart',
             'test/about_page_test.dart', 'test/about_version_test.dart',
             'test/windows_update_check_test.dart',
             'test/windows_portable_search_test.dart',
@@ -312,13 +315,9 @@ jobs:
             build/validation/windows-media/*.json
             build/validation/windows-player/*.json
           if-no-files-found: error
-      # Stage the unsigned portable variant for the isolated signing
-      # workflow (windows-portable-sign.yml). This job never sees the
-      # signing key; it only uploads the app directory plus provenance
-      # metadata. Runs only on master/v* tag pushes so PRs and manual
-      # workflow_dispatch validation runs are unaffected.
+      # Isolated evaluation on the fork, no official publishing or signing credentials.
       - name: Build portable variant app directory
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+        if: github.event_name == 'workflow_dispatch' && github.repository == 'liaman-li/novel-sound'
         shell: pwsh
         env:
           FQAPP_BUILD_CHANNEL: ${{ github.ref_type == 'tag' && 'release' || 'preview' }}
@@ -329,7 +328,7 @@ jobs:
           --dart-define="FQAPP_BUILD_SHA=$env:GITHUB_SHA"
           --dart-define="FQAPP_BUILD_REPOSITORY=$env:GITHUB_REPOSITORY"
       - name: Stage portable app directory artifact
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+        if: github.event_name == 'workflow_dispatch' && github.repository == 'liaman-li/novel-sound'
         shell: pwsh
         env:
           FQAPP_BUILD_CHANNEL: ${{ github.ref_type == 'tag' && 'release' || 'preview' }}
@@ -359,14 +358,55 @@ jobs:
           }
           $metadata | ConvertTo-Json | Set-Content portable-build.json -Encoding utf8
           Get-Content portable-build.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+      - name: Package isolated desktop reader evaluation copy
+        if: github.event_name == 'workflow_dispatch' && github.repository == 'liaman-li/novel-sound'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $kit = Join-Path $env:RUNNER_TEMP 'reader-kit'
+          $out = Join-Path $env:RUNNER_TEMP 'reader-output'
+          $key = [Security.Cryptography.RSA]::Create(3072)
+          try {
+            ./windows/portable/build.ps1 -PublicKey $key.ToXmlString($false) -OutDir $kit
+            $meta = Get-Content portable-build.json -Raw | ConvertFrom-Json
+            if ($meta.sha -ne $env:GITHUB_SHA) { throw 'unexpected source' }
+            $key.ToXmlString($true) | & "$kit\Signer.exe" pack preview $meta.sha $meta.version fqapp-windows-x64-preview.zip build/windows/x64/runner/Release $out
+            if ($LASTEXITCODE) { throw "Test package failed $LASTEXITCODE" }
+          } finally { $key.Dispose() }
+          $zip = Join-Path $pwd 'fqapp-desktop-reader-v4-win64.zip'
+          Move-Item -LiteralPath "$out\fqapp-windows-portable-v$($meta.version).zip" -Destination $zip
+          # A fresh profile also skips the normal-installation migration prompt.
+          $archive = [IO.Compression.ZipFile]::Open($zip,'Update')
+          try {
+            $note = $archive.CreateEntry('profile/README.txt')
+            $writer = [IO.StreamWriter]::new($note.Open())
+            try { $writer.WriteLine("桌面阅读第四版独立体验包。请完整解压到新文件夹，从根目录 fqapp.exe 启动。此文件夹保存独立体验数据。") }
+            finally { $writer.Dispose() }
+          } finally { $archive.Dispose() }
+          Get-FileHash $zip -Algorithm SHA256 | Format-List
+          $root = Join-Path $env:RUNNER_TEMP 'reader-smoke'
+          [IO.Compression.ZipFile]::ExtractToDirectory($zip,$root)
+          $launcher = Start-Process -FilePath "$root\fqapp.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru
+          try {
+            $events = Join-Path $root 'state\events.log'
+            $ready = $false
+            for ($i=0; $i -lt 110; $i++) {
+              if ($launcher.HasExited) { break }
+              if ((Test-Path $events) -and (Select-String -Path $events -Pattern 'ready A ' -Quiet)) { $ready=$true; break }
+              Start-Sleep -Seconds 1
+            }
+            if (Test-Path $events) { Get-Content $events }
+            if (!$ready -or !(Test-Path "$root\profile\support\hive")) { throw 'Portable readiness or profile check failed' }
+            Write-Output 'Packaged desktop app reached ready A and initialized portable Hive'
+          } finally {
+            if (!$launcher.HasExited) { $launcher.Kill($true); $launcher.WaitForExit() }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name == 'workflow_dispatch' && github.repository == 'liaman-li/novel-sound'
         with:
-          name: novel-sound-windows-portable-app
-          retention-days: 30
-          path: |
-            fqapp-windows-portable-app.zip
-            portable-build.json
+          name: desktop-reader-v4-windows
+          retention-days: 7
+          path: fqapp-desktop-reader-v4-win64.zip
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
